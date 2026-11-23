@@ -1,0 +1,189 @@
+"""Explicit, context-managed Isaac Lab assembly for the Arena box task.
+
+Importing this module is safe before Isaac Sim is available. Isaac and Omniverse
+imports occur only inside :func:`launch_isaac_arena` after ``AppLauncher`` starts.
+"""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from pathlib import Path
+import time
+import traceback
+from typing import Any, Iterator, Mapping
+
+import yaml
+
+from .adapter import IsaacArenaAdapter
+from .randomization import randomize_episode
+from .robot_asset import convert_robot_urdf_after_app_launch
+from .task import finalize_scene_after_spawn, make_sim_cfg, make_task_cfg
+
+
+LEGACY_ASSET_SOURCE = "urdf"
+SCALETRACK_REVO2_ASSET_SOURCE = "scaletrack_revo2"
+_SCALETRACK_COMPOSE_COMMAND = "atlas robot compose-scaletrack-revo2"
+
+
+def _load_mapping(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        raise FileNotFoundError(f"configuration is missing: {path}")
+    with path.open("r", encoding="utf-8") as stream:
+        value = yaml.safe_load(stream)
+    if not isinstance(value, dict):
+        raise TypeError(f"configuration must contain a mapping: {path}")
+    return value
+
+
+def _project_path(project_root: Path, value: str | Path) -> Path:
+    path = Path(value).expanduser()
+    return (project_root / path).resolve() if not path.is_absolute() else path.resolve()
+
+
+def _resolved_configs(
+    project_root: Path,
+    task_config: str | Path,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    task = _load_mapping(_project_path(project_root, task_config))
+    robot_spec = task.get("robot")
+    if not isinstance(robot_spec, Mapping):
+        raise TypeError("task robot configuration must be a mapping")
+
+    task["arena_asset_root"] = str(_project_path(project_root, task["arena_asset_root"]))
+    body = _load_mapping(_project_path(project_root, robot_spec["body_config"]))
+    hand = _load_mapping(_project_path(project_root, robot_spec["hand_config"]))
+    asset_source = str(robot_spec.get("asset_source", LEGACY_ASSET_SOURCE))
+    if asset_source not in {LEGACY_ASSET_SOURCE, SCALETRACK_REVO2_ASSET_SOURCE}:
+        raise ValueError(
+            "task robot asset_source must be 'urdf' or 'scaletrack_revo2', "
+            f"received {asset_source!r}"
+        )
+    usd_path = _project_path(project_root, robot_spec["usd"])
+    if asset_source == SCALETRACK_REVO2_ASSET_SOURCE and not usd_path.is_file():
+        raise FileNotFoundError(
+            f"configured ScaleTrack+Revo2 USD is missing: {usd_path}. "
+            f"Create it first with `{_SCALETRACK_COMPOSE_COMMAND}`. "
+            "No legacy URDF fallback is permitted for asset_source='scaletrack_revo2'."
+        )
+    urdf = robot_spec.get("urdf")
+    if asset_source == LEGACY_ASSET_SOURCE and not urdf:
+        raise ValueError("legacy robot asset_source='urdf' requires robot.urdf")
+    robot = {
+        "asset_source": asset_source,
+        "body": body,
+        "hand": hand,
+        "urdf_path": str(_project_path(project_root, urdf)) if urdf else None,
+        "usd_path": str(usd_path),
+    }
+    return task, robot
+
+
+@contextmanager
+def launch_isaac_arena(
+    project_root: str | Path,
+    *,
+    task_config: str | Path = "configs/tasks/box_transport.yaml",
+    headless: bool = True,
+    device: str = "cuda:0",
+    seed: int | None = None,
+    cancel: Any | None = None,
+) -> Iterator[IsaacArenaAdapter]:
+    """Launch and yield the sole physics owner for the original Arena box scene.
+
+    The caller must use this as a context manager. ``seed=None`` preserves the
+    source task's time-seeded episodes; an integer gives reproducible episode
+    seeds. ``IsaacArenaAdapter`` alone advances physics; no manager environment is constructed and callers must not
+    invoke ``env.step`` or ``simulation.step``. The adapter checks both the
+    SimulationApp's ``is_running`` state and the optional cancellation token at
+    each control tick.
+    """
+    root = Path(project_root).expanduser().resolve()
+    if not root.is_dir():
+        raise NotADirectoryError(f"project root is missing: {root}")
+    task, robot = _resolved_configs(root, task_config)
+
+    app_launcher = None
+    simulation_app = None
+    simulation = None
+    simulation_context_type = None
+    scene = None
+    try:
+        # AppLauncher must precede every other Isaac/Omniverse import.
+        from isaaclab.app import AppLauncher
+
+        # Keep the instance reachable even if AppLauncher.__init__ fails after
+        # creating SimulationApp, so the partial application can still be closed.
+        app_launcher = AppLauncher.__new__(AppLauncher)
+        AppLauncher.__init__(
+            app_launcher, headless=headless, device=device, enable_cameras=True
+        )
+        simulation_app = app_launcher.app
+
+        from isaaclab.scene import InteractiveScene
+        from isaaclab.sim import SimulationContext
+
+        simulation_context_type = SimulationContext
+        usd_path = Path(robot["usd_path"])
+        if not usd_path.is_file():
+            # New composed assets are checked before AppLauncher above and must
+            # never silently fall back to the legacy URDF converter.
+            if robot["asset_source"] != LEGACY_ASSET_SOURCE:
+                raise FileNotFoundError(
+                    f"configured ScaleTrack+Revo2 USD disappeared: {usd_path}. "
+                    f"Recreate it with `{_SCALETRACK_COMPOSE_COMMAND}`."
+                )
+            robot["usd_path"] = str(
+                convert_robot_urdf_after_app_launch(robot["urdf_path"], usd_path)
+            )
+
+        sim_cfg = make_sim_cfg()
+        sim_cfg.device = device
+        simulation = SimulationContext(sim_cfg)
+        scene = InteractiveScene(make_task_cfg(task, robot))
+        finalize_scene_after_spawn()
+
+        # Required once to play the timeline and initialize physics handles. This
+        # startup reset is not a task-control step and does not call env.step.
+        simulation.reset()
+
+        episode_index = 0
+
+        def randomize() -> int:
+            nonlocal episode_index
+            episode_seed = (
+                time.time_ns() & 0xFFFFFFFFFFFFFFFF
+                if seed is None
+                else (int(seed) ^ ((episode_index + 1) * 0x9E3779B185EBCA87))
+                & 0xFFFFFFFFFFFFFFFF
+            )
+            randomize_episode(scene, task, seed=episode_seed)
+            episode_index += 1
+            return episode_seed
+
+        adapter = IsaacArenaAdapter(
+            simulation,
+            scene,
+            body_joint_names=robot["body"]["joint_names"],
+            episode_randomizer=randomize,
+            is_running=simulation_app.is_running,
+            cancel=cancel,
+        )
+        yield adapter
+    except Exception:
+        # Kit shutdown can terminate Python before its normal traceback is printed.
+        traceback.print_exc()
+        raise
+    finally:
+        # Drop scene-owned views before clearing the SimulationContext singleton.
+        scene = None
+        try:
+            if simulation is not None:
+                simulation.clear_all_callbacks()
+            if simulation_context_type is not None:
+                simulation_context_type.clear_instance()
+        finally:
+            simulation = None
+            if app_launcher is not None:
+                app = simulation_app or getattr(app_launcher, "_app", None)
+                if app is not None:
+                    app.close()

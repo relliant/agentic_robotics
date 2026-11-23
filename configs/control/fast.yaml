@@ -1,0 +1,30 @@
+fast:
+  dimension: 6                 # left TCP xyz, then right TCP xyz
+  ensemble_size: 3
+  hidden_sizes: [128, 128]
+  prior_scale: 0.25
+
+  replay_capacity: 20000       # RAM only; success/failure each retain half
+  batch_size: 128
+  model_lr: 0.0003
+  actor_lr: 0.0001
+  model_updates: 4
+  actor_updates: 2
+  rollout_horizon: 5
+  rollout_discount: 0.95
+  delta_penalty: 0.02
+  grad_clip_norm: 10.0
+
+  residual_limit: 0.12         # metres per TCP coordinate
+  residual_rate_limit: 0.008   # metres per 50 Hz tick
+  hand_spacing_min: 0.12       # metres between TCP origins
+  hand_spacing_max: 0.85
+
+  exploration_attempts: 5      # zero-based pickup attempts 0..4
+  exploration_std: 0.012
+  pickup_hold_ticks: 25        # executor owns this 0.5 s hold
+
+  relabel_probability: 0.35
+  relabel_radius: 0.04
+  coordinate_limit: 10.0       # reject out-of-domain relabels; never clip
+  seed: 17

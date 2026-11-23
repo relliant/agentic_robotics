@@ -1,0 +1,10 @@
+role: slow_refiner
+prompt: >-
+  Propose only find_phrase, done_phrase, or existing declarative predicate parameter
+  changes. Do not alter task identity, stages, code, controls, or joints. Candidates
+  are compared conservatively against the incumbent on exactly the same evidence.
+allowed_tools:
+  - read_recent_evidence
+  - run_sam3_on_cached_frame
+  - read_task_spec
+  - read_attempt_summaries

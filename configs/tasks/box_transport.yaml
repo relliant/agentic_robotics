@@ -1,0 +1,110 @@
+schema_version: 1
+id: Atlas-Move-PickPlace-Box-G129-Revo2-v0
+source_task_id: Isaac-Move-PickPlace-Box-G129-Dex3-Wholedoby
+dataset_alias: HOI_pp_box
+instruction: Move the box from the table onto the shelf.
+
+arena_asset_root: third_party/HumanoidArena/isaaclab_twist2_g1/assets
+required_assets:
+  warehouse: objects/small_warehouse/small_warehouse_box/small_warehouse_box.usd
+  box: objects/small_warehouse/small_warehouse_box/intreaction_obj/CubeBox_A03_21cm_PR_NVD_01/CubeBox_A03_21cm_PR_NVD_01_physics_rigid.usd
+  shelf: objects/small_warehouse/small_warehouse_box/intreaction_obj/HeavyDutySteelShelving_A06_PR_NVD_01_physics.usd
+robot:
+  body_config: configs/robots/g1_body.yaml
+  hand_config: configs/robots/revo2.yaml
+  asset_source: scaletrack_revo2
+  usd: assets/robots/scaletrack_g1_revo2/scaletrack_g1_29dof_revo2.usda
+  initial_position_m: [-1.6, -5.0, 0.8]
+
+physics:
+  dt_s: 0.001
+  substeps_per_control_tick: 20
+  control_dt_s: 0.02
+  static_friction: 1.0
+  dynamic_friction: 1.0
+  friction_combine_mode: max
+  restitution_combine_mode: max
+  bounce_threshold_velocity: 0.01
+  friction_correlation_distance: 0.00625
+
+scene:
+  room_scale: [100.0, 100.0, 100.0]
+  box_scale: [0.01, 0.01, 0.01]
+  box_mass_kg: 0.05
+  box_size_m: [0.21, 0.21, 0.21]
+  box_initial_position_m: [-3.0, -3.05, 0.82]
+  shelf_initial_position_m: [-2.7, -0.15, 0.0]
+
+# Source task ranges. Applied once per episode; attempts never reset objects.
+randomization:
+  seed_source: time
+  box:
+    x: [-0.58, -0.40]
+    y: [-5.63, -3.92]
+    z: [0.75, 0.75]
+    yaw_rad: [-0.785398, 0.785398]
+  shelf:
+    x: [-3.10, -0.90]
+    y: [-2.40, -1.00]
+    z: [0.0, 0.0]
+    yaw_rad: [-0.261799, 0.261799]
+
+camera:
+  link: pelvis/torso_link
+  prim_name: front_cam
+  # Original torso-to-D435 mount composed with its ROS optical rotation.
+  offset:
+    xyz_m: [0.0576235, 0.01753, 0.42987]
+    quat_wxyz: [0.2557071857487173, -0.6592524821011074, 0.6592524821011074, -0.2557071857487173]
+  width: 640
+  height: 480
+  data_types: [rgb, distance_to_image_plane]
+  update_period_s: 0.02
+  convention: ros
+  focal_length: 7.6
+  horizontal_aperture: 20.0
+
+stages:
+  - OBSERVE
+  - GROUND_BOX
+  - NAV_PREGRASP
+  - ALIGN
+  - BIMANUAL_REACH
+  - HOLD
+  - CLOSE
+  - LIFT
+  - VERIFY_GRASP
+  - GROUND_SHELF
+  - CARRY
+  - ALIGN_PLACE
+  - LOWER_TO_SUPPORT
+  - VERIFY_SUPPORT
+  - RELEASE
+  - RETREAT
+  - VERIFY_DONE
+hand_stage:
+  OBSERVE: open
+  GROUND_BOX: open
+  NAV_PREGRASP: open
+  ALIGN: preshape
+  BIMANUAL_REACH: preshape
+  HOLD: preshape
+  CLOSE: close
+  LIFT: carry
+  VERIFY_GRASP: carry
+  GROUND_SHELF: carry
+  CARRY: carry
+  ALIGN_PLACE: carry
+  LOWER_TO_SUPPORT: carry
+  VERIFY_SUPPORT: carry
+  RELEASE: release
+  RETREAT: open
+  VERIFY_DONE: open
+
+internal_physical_success:
+  object: box
+  target: shelf_active_layer
+  box_half_extent_m: 0.105
+  active_layer_offset_from_base_support_m: 0.5387
+  bottom_height_tolerance_m: 0.06
+  outward_observation_exposes_object_ground_truth: false

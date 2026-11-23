@@ -1,0 +1,195 @@
+"""Bounded Cartesian edits of immutable full-body references."""
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import Mapping
+
+import numpy as np
+
+from .geometry import quaternion_conjugate, quaternion_rotate
+from .reference_manager import ReferenceMotion
+
+
+class ReferenceEditError(ValueError):
+    pass
+
+
+def bounded_tcp_edit(
+    motion: ReferenceMotion,
+    tcp_targets: Mapping[str, np.ndarray],
+    *,
+    max_displacement: float,
+    editable_bodies: tuple[str, ...] = ("left_wrist", "right_wrist"),
+    preserve_wrist_orientation: bool = True,
+) -> ReferenceMotion:
+    """Replace selected TCP/wrist positions within a strict displacement bound.
+
+    This geometric editor intentionally does not claim IK feasibility. It edits
+    only named links, retains their aligned demonstration orientation by default,
+    and leaves every unedited link and all joint channels bit-for-bit equivalent.
+    Callers must provide support/clearance feasibility checks before execution.
+    """
+    if max_displacement < 0.0 or not np.isfinite(max_displacement):
+        raise ReferenceEditError("max_displacement must be finite and non-negative")
+    unknown = set(tcp_targets) - set(editable_bodies)
+    if unknown:
+        raise ReferenceEditError(f"links are not editable: {sorted(unknown)}")
+    body_pos = motion.body_pos.copy()
+    for name, target_value in tcp_targets.items():
+        try:
+            index = motion.body_index(name)
+        except ValueError as exc:
+            raise ReferenceEditError(f"unknown body {name!r}") from exc
+        target = np.asarray(target_value, dtype=np.float64)
+        if target.shape == (3,):
+            target = np.broadcast_to(target, (motion.frame_count, 3))
+        if target.shape != (motion.frame_count, 3) or not np.all(np.isfinite(target)):
+            raise ReferenceEditError(f"target for {name} must be [3] or [T,3] and finite")
+        delta = target - motion.body_pos[:, index]
+        distance = np.linalg.norm(delta, axis=-1)
+        if np.any(distance > max_displacement + 1e-12):
+            raise ReferenceEditError(
+                f"{name} edit exceeds {max_displacement:g} m (max {distance.max():g} m)")
+        body_pos[:, index] = target
+    body_lin_vel = motion.body_lin_vel.copy()
+    for name in tcp_targets:
+        i = motion.body_index(name)
+        body_lin_vel[:, i] = (np.gradient(body_pos[:, i], motion.timestamps, axis=0)
+                              if motion.frame_count > 1 else 0.0)
+    metadata = {**motion.metadata, "tcp_edits": tuple(tcp_targets),
+                "max_tcp_displacement": float(max_displacement),
+                "wrist_orientation_preserved": bool(preserve_wrist_orientation)}
+    if not preserve_wrist_orientation:
+        raise ReferenceEditError("orientation edits require an explicit bounded orientation API")
+    return replace(motion, body_pos=body_pos, body_lin_vel=body_lin_vel, metadata=metadata)
+
+
+class TcpReferenceBias:
+    """Carry executed TCP offsets with the reference root, not world axes.
+
+    This is a bounded editing view; it never advances a clock or mutates the
+    original demonstration. All time arguments come from ReferenceManager.
+    Release is explicit and uses a quintic ramp with zero endpoint derivatives.
+    """
+    def __init__(self, *, max_displacement: float):
+        if not np.isfinite(max_displacement) or max_displacement <= 0:
+            raise ValueError("max bias displacement must be positive and finite")
+        self.max_displacement = float(max_displacement)
+        self._local = np.zeros((2, 3), dtype=float)
+        self._release_start: int | None = None
+        self._release_ticks = 0
+
+    def reset(self) -> None:
+        self._local[:] = 0.0
+        self._release_start = None
+        self._release_ticks = 0
+
+    def _weight(self, ticks: np.ndarray) -> np.ndarray:
+        if self._release_start is None:
+            return np.ones_like(ticks, dtype=float)
+        t = np.clip((ticks - self._release_start) / self._release_ticks, 0, 1)
+        return 1 - (10 * t**3 - 15 * t**4 + 6 * t**5)
+
+    def world_offsets(self, root_quaternions: np.ndarray, ticks: np.ndarray) -> np.ndarray:
+        quats = np.asarray(root_quaternions, dtype=float)
+        clocks = np.asarray(ticks)
+        if (quats.ndim != 2 or quats.shape[1] != 4 or clocks.shape != (len(quats),)
+                or not np.isfinite(quats).all() or not np.isfinite(clocks).all()
+                or np.any(clocks < 0) or np.any(clocks != np.floor(clocks))):
+            raise ValueError("expected finite root quaternions[T,4] and reference ticks[T]")
+        return quaternion_rotate(quats[:, None, :], self._local[None, :, :]) * self._weight(clocks)[:, None, None]
+
+    def absorb(self, residual_world: np.ndarray, root_quaternion: np.ndarray, *, tick: int) -> None:
+        """Add the actual residual to the editing view before clearing the actor.
+
+        The first command is unchanged: edited nominal + zero residual equals
+        the previous edited nominal + executed residual, at this same frame.
+        """
+        value = np.asarray(residual_world, dtype=float)
+        quat = np.asarray(root_quaternion, dtype=float)
+        if value.shape != (2, 3) or quat.shape != (4,) or not np.isfinite(value).all():
+            raise ValueError("handoff needs finite left/right offsets[2,3] and root quaternion[4]")
+        # Also validates the clock and quaternion before mutating this view.
+        self.world_offsets(quat[None], np.asarray([tick]))
+        candidate = self._local * self._weight(np.asarray(tick)) + quaternion_rotate(quaternion_conjugate(quat), value)
+        if np.any(np.linalg.norm(candidate, axis=-1) > self.max_displacement + 1e-9):
+            raise ReferenceEditError("accumulated TCP bias exceeds the reference edit bound")
+        self._local = candidate
+        self._release_start = None
+        self._release_ticks = 0
+
+    def release(self, *, tick: int, duration_ticks: int, max_step_m: float) -> None:
+        if (isinstance(tick, bool) or int(tick) != tick or tick < 0
+                or isinstance(duration_ticks, bool) or int(duration_ticks) != duration_ticks or duration_ticks < 1
+                or not np.isfinite(max_step_m) or max_step_m <= 0):
+            raise ValueError("release needs nonnegative clock, positive duration and step bound")
+        local = self._local * self._weight(np.asarray(tick))
+        # max derivative of quintic smoothstep is 1.875. The bound is on bias
+        # release, separate from the original motion's physical root velocity.
+        if 1.875 * np.max(np.linalg.norm(local, axis=-1)) / duration_ticks > max_step_m:
+            raise ReferenceEditError("bias release is too short for the displacement-rate bound")
+        self._local = local
+        self._release_start = int(tick)
+        self._release_ticks = int(duration_ticks)
+
+
+class PlannedTcpOffset:
+    """Model-requested nominal edit with bounded quintic reference-clock slew."""
+    def __init__(self, *, max_displacement: float = .15, max_step_m: float = .008,
+                 duration_ticks: int = 80):
+        if (not np.isfinite([max_displacement, max_step_m]).all()
+                or min(max_displacement, max_step_m) <= 0
+                or type(duration_ticks) is not int or duration_ticks < 1
+                or 1.875 * 2 * max_displacement / duration_ticks > max_step_m):
+            raise ValueError("planned offset bounds do not permit a continuous transition")
+        self.max_displacement, self.max_step_m = max_displacement, max_step_m
+        self.duration_ticks = duration_ticks
+        self.reset()
+
+    def reset(self) -> None:
+        self._start = np.zeros((2, 3))
+        self._target = np.zeros((2, 3))
+        self._tick = 0
+
+    def _local(self, ticks: np.ndarray) -> np.ndarray:
+        t = np.clip((ticks - self._tick) / self.duration_ticks, 0, 1)
+        weight = 10*t**3 - 15*t**4 + 6*t**5
+        return self._start + weight[..., None, None] * (self._target - self._start)
+
+    def set_target(self, target: np.ndarray, *, tick: int) -> None:
+        target = np.asarray(target, dtype=float)
+        if (target.shape != (2, 3) or not np.isfinite(target).all()
+                or np.any(np.linalg.norm(target, axis=-1) > self.max_displacement + 1e-9)
+                or type(tick) is not int or tick < self._tick):
+            raise ReferenceEditError("invalid model-planned TCP offset or reference clock")
+        if np.array_equal(target, self._target):
+            return
+        self._start = self._local(np.asarray(tick)).copy()
+        self._target = target.copy()
+        self._tick = tick
+
+    def state(self, *, tick: int) -> dict:
+        if type(tick) is not int or tick < self._tick:
+            raise ValueError("invalid planned offset reference clock")
+        return {"current_local_m": self._local(np.asarray(tick)).tolist(),
+                "target_local_m": self._target.tolist(),
+                "settled": bool(tick >= self._tick + self.duration_ticks
+                                or np.array_equal(self._start, self._target)),
+                "duration_ticks": self.duration_ticks}
+
+    def world_offsets(self, root_quaternions: np.ndarray, ticks: np.ndarray) -> np.ndarray:
+        quats, ticks = np.asarray(root_quaternions, dtype=float), np.asarray(ticks)
+        if (ticks.ndim != 1 or quats.shape != (len(ticks), 4)
+                or not np.isfinite(quats).all() or not np.isfinite(ticks).all()
+                or np.any(ticks < self._tick) or np.any(ticks != np.floor(ticks))):
+            raise ValueError("planned offset needs valid root poses and reference ticks")
+        return quaternion_rotate(quats[:, None, :], self._local(ticks))
+
+
+class ReferenceEditor:
+    """State-free facade used by composition code."""
+    def edit_tcp(self, motion: ReferenceMotion, tcp_targets: Mapping[str, np.ndarray], *,
+                 max_displacement: float,
+                 editable_bodies: tuple[str, ...] = ("left_wrist", "right_wrist")) -> ReferenceMotion:
+        return bounded_tcp_edit(motion, tcp_targets, max_displacement=max_displacement,
+                                editable_bodies=editable_bodies)

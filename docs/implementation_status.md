@@ -1,0 +1,387 @@
+# 实施状态与剩余接线
+
+更新：2026-11-23。这是独立实现的进度说明，不是 ATLAS 官方 harness、论文数值复现或机器人任务成功报告。
+
+**当前模型用量规则：** 用户于2026-11-23要求删除全部本地模型用量上限，覆盖本文历史段落中的“在线默认保持”。在线/离线均不设字符、token、帧数、媒体字节、工具轮数或请求时长额度；保留显式取消、数据授权/来源/schema和物理/数值执行防护，不要依据历史诊断恢复限制。
+
+**当前动作接纳规则（同日后续明确覆盖）：** 用户要求“动作不新鲜也没关系，直接接受动作”“取消所有门控”。已删除模型动作/证据年龄、辅助复核否决、抓握/支持/释放/完成前置、25 HOLD tick、阶段/手命令配对、参考支撑/后继/stop图资格和retry次数上限。保留实际来源/帧时间对应、当前episode/attempt/spec身份、动作schema、有限数值/物理范围、连续执行、背压、显式取消和跌倒终止。unknown仍是unknown，但不是项目否决动作的许可规则。后文旧规则及旧fixture仅作历史记录。修复本身没有启动Isaac/API；用户随后要求原场景全流程录像，第四次debug已实际接纳并激活1个模型动作，但在815tick/16.30秒的BIMANUAL_REACH阶段跌倒。等待参考的累计yaw未改，完整任务仍未成功；详见后文第四次运行结果。
+
+## 第七次全流程：有界切入采样与控制/物理证据关联（2026-11-23）
+
+用户要求准备切入窗口采样并运行一次全流程。已完成一集新编译、原场景debug：**432tick/8.64秒，BIMANUAL_REACH阶段fall，native0/outer1，完整任务失败。** [汇总报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261123-seventh/failure_analysis.md)保留实际运行、CPU重放、原生力通道语义、资产核查及不确定性；没有追加第二次仿真或main组。
+
+- 模型finish=false、独立geometry=false；接纳1/激活1/拒绝0，模型/辅助错误0，worker提交2（非API次数），第二reviewer未完成。Fast model4/actor2/replay32/snapshot1、执行采用版本0；有训练更新但无新快照采用、retry或慢修订，ScaleBFM保持冻结。
+- tmp-only采样保存切入前20tick＋reach36tick，共56条完整记录，每条含tick_start及20次既有scene.update后的原生状态，errors=[]；1120个post-update严格1ms递增，native target每tick下发20次且内部完全不变。post-update时间=原始adapter时钟+.001，tick_start直接用原始时间；首个pickup命令为tick396/7.920秒，首个后置子步7.921秒。不能以异步status的tick401判定精确FSM边界。
+- 实际冻结checkpoint在CPU重放全部56tick，raw误差1.91e-6、q_target误差8.34e-7rad；另按字面名称核对native q/dq→tracker为0、actor I-order q-relative误差4.45e-8、dq为0，raw history及native命名目标一致。边界重叠future位置/关节为0差异，tick395→396最大目标变化.0468334rad。窗口内没有发现新P/I、重复缩放、目标下发或记录步进错误；这不是全部输入语义/物理兼容性证明。
+- 36个reach tick都有探索；单手残差范数最大.0818923m。保持已记录状态/历史，仅去除future6腕残差的冻结输出敏感度最大.105532rad，**不是关闭探索的物理对照，不能据此判其为根因或无影响**。执行fast版本来自元数据，不能由冻结ScaleBFM重放推断fast权重。
+- 原生运动时序：7.520秒倾角.139134rad；7.824秒角速度>1rad/s，但桥接末端7.900秒倾角已减到.036870rad，因此不能把此前速度升高直接称为失稳。reach后8.212秒倾角>.2，8.494秒角速度峰值16.7063rad/s；8.520秒左髋目标跳变1.465432rad已晚于显著运动增长。最终rootz.402152m、倾角1.101702rad、线速度3.994885m/s，末帧实际可见横倒。
+- 具体待查候选是腕pitch/hand-base的成对反向net-normal-force：左右峰值94.4/93.8kN，最早保留子步已有63.3/65.4kN。独立传感器body顺序重算吻合，但没有counterpart/shape/penetration，不能直接宣布自碰撞或solver故障。只读资产核查确认base固定挂wrist_yaw、mount与配置一致、有convex-hull且self-collision开启；未取得binary USD的有效cooked形状/过滤，未证明重叠或资产缺陷。cached actuator估计、全零DOF actuation buffer与projected reaction不是同一力矩，不能当成实测电机力矩。下一步应针对这四个刚体补齐接触双方与有效形状证据，**尚未执行，不自动重跑或调参**。
+- 相机私有缓存56次tick_start的55次相邻比较有12次frame counter不增加；未触发额外lazy update或修相机。433个编码帧不证明433个独立新渲染，也不证明其为翻倒原因。
+- 三份完整433帧/50fps视频，PTS0–8.64秒、容器8.66秒，完整解码/逐帧PTS通过；首末双视角及末36帧双视角已检查。五文件包已送达Mac Downloads中的atlas_full_task_debug_20261123_seventh，三个Mac视频hash均一致，见[交付核验](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261123-seventh/mac_delivery_verification.json)。
+- 82个监控输入运行前后一致，原79个第六次输入在启动前一致。Corplink预检查inactive/dead/MainPID0；无short-read/EPERM/Traceback/physics Error规则匹配，已知NVML/OptiX/MDL仍在。本次源[0,2.26)与第六次[.98,2.2)不同，模型时序与采样墙钟开销也不同，不作单变量比较。生产P/I、初始化、探索、1ms×20、增益、质量/碰撞、已取消门控/额度均未改；唯一翻倒根因仍未闭合。
+
+## 第六次全流程：1ms物理步长后仍在reach翻倒（2026-11-23）
+
+用户在步长修改完成后另行要求原场景全流程与完整录像，已执行一集正式新编译debug-only。**438tick/8.76秒，BIMANUAL_REACH，reason=fall，native0/outer1；任务失败。** [本次报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261123-sixth/failure_analysis.md)与[原始manifest](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261123-sixth/recording/debug/capture_manifest.json)保留结果。
+
+- 模型finish=false、独立geometry=false；接纳1/激活1/拒绝0、模型与辅助错误0，worker提交2（非API次数），第二reviewer未完成。Fast model/actor/replay/snapshot均0、采用版本0，没有新训练快照、retry或慢修订；探索仍在，零学习更新不意味着零探索残差。
+- 已实际查看9个全程和12个密集样本（有重叠）：开始及等待可见全身/桌子/箱子；8.70秒明显失衡，8.76秒末帧身体翻转、双脚朝上，机器人RGB倾斜。1ms×20没有消除翻转；没有native逐子步状态/接触/实际力矩/raw-action记录，不能确定物理注能源。
+- 79个监控输入前后一致；启动前Corplink inactive/dead/MainPID0，完整日志没有short-read/Operation not permitted/Traceback/physics Error匹配，已知NVML/OptiX/MDL仍在，不是已证明的跌倒原因。
+- 新编译reach是官方源0.98–2.2秒，第五次为0–2.2秒；保存的bridge/reach采样tick为326/426，不是精确边界。切片、模型响应时序和进入状态不同，不能按8.76对19.52秒作单变量改善/恶化结论。
+- [五文件视频包](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261123-sixth/video_delivery)的三个完整视频均439帧/50fps，PTS0–8.76秒、容器8.78秒，完整解码与每帧PTS通过。未删等待/失败、未补静帧；起点为episode reset，不含此前Kit加载。已复制到用户Mac Downloads/atlas_full_task_debug_20261123_sixth，三个视频hash逐一一致。后处理一度因旧ffmpeg不支持fps_mode失败，改用tmp脚本兼容参数后完成，未重跑物理。稀疏画面不是每帧render/接触验证。
+- 没有main组、追加Isaac启动或运行后物理调参。当前保留1ms×20、P/I、初始化修复与探索；完整搬箱及翻转根因仍未闭合。
+
+## 当前执行步长：1 ms × 20，控制仍为50 Hz（2026-11-23）
+
+用户要求“直接修改，不用再对照了”后，按已说明的窄范围修改：[唯一stepper](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/adapters/isaac_arena/adapter.py#L43-L44)改为`PHYSICS_DT=0.001 / SUBSTEPS=20`，[仿真配置工厂](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/adapters/isaac_arena/task.py#L232-L251)同步`dt=0.001 / render_interval=20`，[任务声明](/home/sia_luo/Project/agentic_robotics/configs/tasks/box_transport.yaml#L19-L28)同步。每20ms仍仅执行一次策略/参考推进，20个子步保持同一组目标，完成后渲染/采集一次；相机周期仍为20ms。没有新增`env.step`、状态瞬移或目标混合。
+
+这是采用HumanoidArena TWIST2搬箱配置的更细物理步长，**不是已经证实的翻转根因修复**。ScaleTrack训练原本使用5ms×4；旧值不能仅因与TWIST2不同就称为错误。此前包括第五次debug在内的物理结果均属于旧5ms×4设置，不改写历史视频/manifest。步长修改及离线检查阶段未启动Isaac或在线API；随后另行授权的第六次真实运行结果见上节，仍未解决翻转或完成任务。
+
+- [专项离线报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/physics-1ms-change.qBORZ3/timing_report.json)通过：实际adapter方法在假sim/scene上执行100个控制tick、2000个子步调用；每tick目标→write→step→update顺序和20次目标保持、一次render/capture/observe正确，总时间2秒误差小于1e-12。非对称目标及反序关节按名称逐值转发，没有额外缩放/裁剪；有限数值、手部限位、缺失/重复名称、dt不匹配、预取消/停止和中途异常行为保持。配置工厂使用无副作用构造替身，不是原生Isaac配置/物理实例验证。
+- [composition CPU夹具](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/physics-1ms-change.qBORZ3/composition.log)通过参考tick/策略调用顺序、连续残差交接、首次snapshot0、attempt不reset及episode参数/RNG保留。临时副本只将假sim子步计数4→20及对应断言8→40；原历史脚本未覆盖。假物理/假tracker不算真实控制运行。
+- [语法与CLI检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/physics-1ms-change.qBORZ3/smoke_report.json)：compileall、help、status全部exit0。status只报告本地存在性；本轮未导出API环境，阶段二GVHMR/SMPL-X资源仍未补齐，不是本次步长修改的前置条件。
+- 75个生产源/配置hash中仅上述三个文件变化；AST/YAML核对除步长/子步/渲染间隔和说明外无行为变化。P/I、ScaleBFM defaults/scale/PD/历史、快系统初始化及探索、参考/桥接、质量/碰撞/资产和已取消门控/额度保持不变。复用录像wrapper仅把“四个子步”的说明改为“配置的子步”，不增加步进或改写旧结果。当前文档同步，诊断及原文件备份均在[tmp证据目录](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/physics-1ms-change.qBORZ3)，生产不依赖该目录。
+
+## 第五次全流程：初始化修复后仍严重翻转（2026-11-23）
+
+用户要求再次运行后，已完成一次正式新编译、原场景debug-only，输入seed17、实际11400714785074694806。**本次仍未解决reach严重翻转，任务失败；不能根据终止reason不是fall声称稳定。** [报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261123-fifth/failure_analysis.md)和[原始结果](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261123-fifth/recording/debug/capture_manifest.json)分别记录画面与程序结果。
+
+- 976tick/19.52秒，最终BIMANUAL_REACH，程序reason为`official reference ended without a model-selected continuation`，native0/outer1；模型finish=false、独立geometry=false。接纳1、激活1、拒绝0，模型/辅助错误0，worker提交2（非API次数），第二job只保留到reviewer请求开始。
+- 实际检查的18.32/18.52秒样本明显后仰，18.72–19.32秒样本显示严重身体翻转/腾起；19.52秒末帧第三人称被墙遮挡。初始及等待样本可见机器人全身、桌子/箱子和机器人视角箱体，不能据此宣称全程无遮挡。没有足够native状态/力矩/接触轨迹证明翻转注能源。
+- 终止时快学习计数model4/actor2/replay32/snapshot1，采用actor版本0；没有采用新训练snapshot、retry或慢修订。修复后的首次snapshot0仍保持版本0，不能再用该数字推断首次同步被跳过。ScaleBFM保持冻结。
+- 79个监控输入运行前后一致，与第四次仅两个初始化修复文件不同；但新编译reach为0–2.2秒（第四次0–2.3），进入bridge/reach状态的采样tick为776/876（第四次636/736）。模型时延/动作进入状态不同，不能按19.52对16.30秒宣称单变量因果或稳定性改善。
+- [最终视频包](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261123-fifth/video_delivery_final)包含三份完整977帧/50fps视频，PTS0–19.52秒、容器19.54秒，完整解码及每帧PTS通过；没有剪掉失败/遮挡或变速。17个全程样本和11个密集reach样本（有重叠）已查看；编码帧率不保证独立原生render pose。五文件已送达用户Mac Downloads/atlas_full_task_debug_20261123_fifth，三个视频hash相同。
+- 启动前Corplink inactive/dead/MainPID0；完整日志无short-read/EPERM/Traceback/physics Error规则匹配，已知NVML/OptiX/MDL错误仍在，不能当成确定翻转原因。未改物理/资产/增益/探索/P-I/门控，未启动main组或自动复跑。用户随后要求对照HumanoidArena TWIST2核查ScaleBFM接入；其后又明确结束继续对照、要求直接修改，当前窄范围步长调整另记于上方。
+
+## 快系统初始化修复（2026-11-23；修复阶段仅离线验证）
+
+用户要求先修复初始化，并批准窄范围方案后，已修改两处生产代码：
+
+- [Actor](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/learning/models.py#L24-L35)仅将最后一个Linear的weight/bias零初始化，保留隐藏层随机初始化、动力学ensemble及固定随机prior、全部可训练参数和原保存格式。初始化不再产生网络自身的随机残差增量；加载已有权重后不会再次清零。
+- [ActorController](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/learning/control.py#L40-L64)用私有首次同步状态区分“新建执行副本”与“已采用version0”。首次snapshot0完整加载；成功后仍仅在attempt边界采用严格更新版本。同版本/旧版本不覆盖，None不消耗首次同步机会，episode残差重置不撤销参数同步状态。参数加载不清残差、不重置探索RNG或世界。
+
+**检查已通过，均非Isaac物理结果：**
+
+- [11组专项CPU检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/fast-init-fix.ji3uwi6h/initialization_report.json)：首次snapshot0全参数逐张量一致、None→0/首次高版本/加载失败后恢复/版本单调；只零输出层且隐藏层/RNG消耗/dynamics与改前一致；可行nominal且关闭探索时80tick严格零漂移；噪声序列、限幅和非零handoff保持；真实快学习优化器能从零输出学出非零更新，隐藏层与输出层均有梯度，prior仍冻结；保存/加载已训练权重及人为非零version0保持原值，格式仍为2。真实训练线程接收64条合成转移、发布snapshot2，但执行副本直到下一attempt才采用，线程正常退出。
+- [composition回归](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/fast-init-fix.ji3uwi6h/composition.log)通过命名映射、残差吸收/平滑释放、首次同步、非运行中热换、attempt不reset以及episode仅清残差而不倒退权重/版本/RNG。使用假物理/tracker；临时副本移除了历史`object_released`门控断言，未恢复生产门控。原[fast数值检查输出](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/fast-init-fix.ji3uwi6h/fast_numerical.log)通过。
+- [实际官方参考＋冻结ScaleBFM回归](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/fast-init-fix.ji3uwi6h/reference_actor_report.json)：三组各80tick，共240次真实CPU actor调用，状态由官方源提供的夹具代替物理；零actor且关闭探索的腕部编辑及PD输出与未编辑组逐元素完全相同。源命名/FK/SE2及名义bridge1..100→target1仍通过。另[启动装配回归](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/fast-init-fix.ji3uwi6h/startup_integration.log)完成200次真实冻结actor/假状态调用。项目compileall、CLI help/status均exit0；status仅报告本地存在性，本轮未导出API环境或发请求。
+
+**探索未被关闭，不能把上述零基线描述成生产初始残差永远为零。** 同一实际源夹具开启原探索后，最大单手残差0.158739m、单坐标约0.120m，与未编辑组的右踝俯仰PD目标最大差0.604690rad；这是参考编辑/控制接口数值，不是原生关节变化、物理加速度或稳定性改善证明。FK仍出现已知只读NumPy→Torch警告，未隐去或为此修改tracker。
+
+75个生产源/配置hash核对，仅上述两个learning文件变化；P/I、ScaleBFM、参考源/桥接、物理/资产/增益、手部控制、跌倒判据及已取消门控保持不变。没有新Isaac/API运行，第四次reach翻倒的物理因果仍未闭合，完整任务仍未成功；本次修复不授权自动复跑。历史诊断和视频未覆盖。诊断脚本、旧版本备份与新报告均在[本次临时目录](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/fast-init-fix.ji3uwi6h)，生产不依赖它。
+
+## 当前分阶段路线
+
+2026-11-19 用户决定：第一阶段使用官方 HumanoidArena 机器人搬箱示范，暂缓 GVHMR/GMR；TaskCompiler、SAM3/RGB-D、模型规划、冻结 ScaleBFM、fast/slow 与世界保持重试不减。第二阶段再加入人类视频恢复/重定向。示范来源不等于任务成功证据，也不许可对象 GT 进入 agent/learner。
+
+## 已落地与检查范围
+
+### 模型负责规划和观测判断
+
+- [ModelDispatcher](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/app/dispatcher.py) 消费模型的 `execute / observe / revise / retry / finish / abort`。它不调用原17阶段FSM，也不自动选择safe-stop/hold或下一步。模型选定reference后，在实际进入时切换手部命令与偏移；同reference更新不rewind。按已提交后继或既有明确`hold_motion`连续执行，不另行推选恢复动作；没有可执行后继的非循环参考耗尽仍如实失败。单槽背压与物理连续交接不作语义重审；retry无次数配额，已开始entry保持至连续边界再切换attempt，世界/手部命令/tracker history不重置。
+- [决策与复核解析](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/core/model_decision.py) 保留实际frame ID、原始采集时间及当前episode/attempt/spec身份，删除`now_s/max_age_s`动作准入参数。单条结论不会复制成多帧证据，unknown不改成true，但不否决模型动作。decision是主结果；review/revision失败分别计数，不连带拒绝合法decision。同包修订按原job身份暂存后才处理retry。单帧即可请求；五tick采集与两秒滚动缓存不变，已提交来源不因缓存淘汰失效。finish只表示模型宣告完成，与独立仿真评估分列。
+- [ModelJobHandler](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/app/model_worker.py) 在 spawned worker 内执行 OutcomeReviewer → OnlinePlanner；需要慢修订时加入 SlowRefiner 和 RevisionScorer。图片仍使用 provider-neutral 图像块。新增 [Responses 适配器](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/adapters/responses/client.py) 和 [环境变量工厂](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/app/vlm_provider.py)，读取用户导出的 BASE_URL/API_KEY/API_MODEL，媒体仅限 demo/robot_rgb。文本、图片、工具和 SSE 的离线协议检查通过。首次真实文本请求曾在 TCP 阶段被拒绝；用户恢复服务并授权重试后，真实文本、官方示范第600帧图片及原生工具调用/结果续接均通过。请求路径通过不证明语义准确或任务完成。
+- [只读工具](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/app/agent_tools.py) 绑定任务、参考元数据、近期证据/尝试摘要、指定 demo 时间段及缓存帧 SAM3 回调；不提供任意路径、代码执行、对象 GT 或硬件命令。现已实现 PTS-based DemoReader、显式图像 ToolResult 和 SAM3 cached RGB-D 工具 factory；实际 SAM3 权重已补齐，单帧RGB推理证据见下文。
+- [慢修订](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/core/model_revision.py) 要求旧/候选版本在同一完整帧批次给出成对评分，不以缺失候选评分为零。程序保守比较后仅在后续 attempt 边界启用，不允许未经请求的 revision 自行生效。
+- [运行装配](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/app/runtime.py) 提供显式 client factory 注入、容量 1 的 model worker 和有界 paced loop。新增 `compose_application / AtlasApplication`，从配置目录装配一个冻结 tracker、双手、快学习及 reference manager；仿真器由外层注入。context 管理训练线程和模型 worker，跨显式 episode 保留 learner/replay，外层仍负责 Isaac 生命周期。控制不等待 API，不宣称硬实时。初始 hold 只在 episode reset 后做一次实际 root 水平位置/heading 对齐，手部插值也仅此时重置；不把姿态匹配或动力学兼容视为已证明。详见 [装配说明](/home/sia_luo/Project/agentic_robotics/docs/runtime_composition.md)。
+
+- 新增 [TaskCompiler 装配](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/app/task_compilation.py)：显式本地 demo manifest 与真实 source reference → PTS 关键帧 → spawned VlmAgent → validated CompiledTask。早期真实视频解码、工具图像回传和挂起超时检查使用假客户端/轨迹；2026-11-20正式CLI已使用真实配置的模型、官方示范和测量参考完成一次有效编译，详见下文。提示允许官方机器人示范，不强制第一阶段人体重定向。
+- 新增 [SAM3 工具](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/app/sam3_tool.py)：延迟加载本地 checkpoint，对同帧 RGB-D 返回有限实例/可见表面几何，不选择实体或判定接触/支持。几何摘要的假 segmenter 检查通过。随后补齐了权重并通过实际CUDA单帧RGB分割；仍未验证仿真相机的真实RGB-D工具链。
+- [Isaac launcher](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/adapters/isaac_arena/launcher.py) 与 `run_isaac_task()` 包含原场景、相机、Revo2 open/mimic 初态、Arena randomization 和唯一 adapter 步进。用户已授权 EULA 并要求 DISPLAY=:1 原生界面；显示器连接已确认。原任务场景、PhysX与RGB-D已实际初始化；早期身体诊断跌倒且模型请求为0，随后正确关节顺序A11通过200tick有界跟踪。第三次完整任务已有真实模型响应但动作激活为0；取消准入门控后的第四次正式任务实际接纳并激活1个reach动作，在16.30秒跌倒。不能把早期model_requests=0或第三次零激活套到当前结果。各次结果分别见下文，完整任务未成功。
+- [BackgroundWorker](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/app/workers.py) 保留非模型任务可选的父进程deadline/watchdog；模型/SAM3均传`timeout=None`。显式close通过stop事件通知ModelJobHandler，在角色/工具轮次间取消；阻塞I/O保留有界join/terminate/kill兜底，不生成模型使用时限。真实spawn假客户端检查覆盖stop事件传递与挂起退出。
+
+按用户要求，实体关联、抓握、承重支持、释放、退手和稳定完成由多模态模型确认。已有表面测量/几何只是可选辅助，不再扩展手写接触或承重判定器作为框架前提。模型结论仍不等于物理真值，质量和延迟要在真实 API/相机接入后验证。
+
+### 统一身体控制与快系统
+
+- 官方 ScaleBFM M checkpoint 已通过项目 hf CLI 从 `WeishuaiZeng/ScaleBFM` 下载到指定 [pretrained_models](/home/sia_luo/Project/agentic_robotics/third_party/ScaleBFM/pretrained_models)，[配置](/home/sia_luo/Project/agentic_robotics/configs/control/scalebfm.yaml) 已指向实际文件，不再是 null。文件 SHA256 为 `88d5a79946c03ed25503f48b2af71d16290844ef066ca9b6c8fa8dc3837422e3`。
+- **实际官方权重 CPU 与 CUDA actor-only 推理已通过**：body29 输出有限、参数冻结、mode 7、raw-action history 和目标公式正确。输入仍为合成状态/参考，不是 Isaac 跟踪或任务成功。
+- [ReferenceManager](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/core/reference_manager.py) 拥有唯一50Hz时钟、整段SE(2)、循环位移累计和future6。实际命名布局、数值衔接与桥接端点检查保留；支撑标签、阶段、后继/stop图不再限定可选参考。同源相邻cut共用世界变换，跨源桥接从当前实际参考端点生成；不清tracker history，也未修改等待参考的累计yaw。
+- [TrackingLoop](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/app/composition.py) 已连接实际状态/TCP、参考、冻结tracker、独立手控制、唯一仿真步进接口和实际c_next。已执行残差可连续吸收到root-local参考偏置；模型选择RETREAT时沿原平滑机制移除，不再要求`object_released=True`许可，也不把阶段名称当作释放观测。
+- 模型可指定root-local左右TCP nominal偏移（每手不超过0.15m）；[PlannedTcpOffset](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/core/reference_editor.py) 用同一参考时钟进行80-tick quintic过渡并作用于future6，非编辑身体link不变。偏移进入nominal n，与学习残差u分离；不是直接IK/关节命令，也不证明碰撞可行或可达。CLOSE/RELEASE允许同时携带合法偏移；25 settled HOLD tick及固定stage/hand搭配限制已删除。
+- 快系统包含 ensemble＋固定 prior、actor rollout、共用幅度/速率/双手间距投影、保持实际命令的 relabel、有界内存 replay、训练 worker 及 attempt 边界参数快照。第四次正式仿真任务已记录8次model/4次actor更新、replay64、snapshot2，但执行侧仍采用version0；尚无新训练快照改善任务或真机学习的证据。
+
+### 感知、视频、资产和跨环境接口
+
+- [PerceptionCoordinator](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/app/perception.py) 配对有界 SAM3 请求与同帧 RGB-D；过期、跨上下文、多实例歧义保持 unknown。原 [表面观测模块](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/app/observations.py) 保留为可选测量，不是新模型驱动执行链的语义权威。实际SAM3已对官方录制RGB单帧运行；最新原场景检查已取得真实仿真RGB-D，但尚未通过模型请求把该帧送入在线SAM3/语义闭环。
+- GVHMR/GMR 离线包装已处理真实时间轴、逐帧 betas→静态形状、AY 参数、licensed shaped pelvis→Z-up、free-root/hinge 名称映射；数值归档为 NPZ＋JSON，不使用 pickle 作为跨环境协议。真实视频恢复和 GMR 推理未执行。
+- 正式 `motion slice / catalog` 入口及 [参考准备说明](/home/sia_luo/Project/agentic_robotics/docs/reference_preparation.md) 只切已有50Hz帧，保留原时间、root/脚步及速度。来源/demo/时间/命名布局保持核对；缺失支撑标注仍unknown，不再因support或`allowed_successors`为空拒绝官方参考，也不按模型当前stage重审phase资格。目录直接加载NPZ＋JSON、拒绝覆盖已有输出。配置索引含初始等待hold；正式任务装配将编译得到的官方切片加入内存运行目录，而非要求先补齐stop/exit图。原1135帧源和七段参考在 [reference_motions](/home/sia_luo/Project/agentic_robotics/data/reference_motions)，不是tmp运行依赖。
+- IsaacLab、HumanoidArena、cuRobo 来源源码和 G1/Revo2 原始资产已纳入项目。此前“六个 SOMA 候选已纳入”的记录不准确；本轮从用户授权的 NAS 实际复制了九个明确 CSV，核实匹配转换版本的 120 Hz、XYZ＋xyzw＋显式 body29 SDK 顺序和 Z-up 坐标，再用项目 cuRobo 实际 CUDA FK 生成九组 50 Hz、14-link 参考。正式源和元数据在 [NAS 来源目录](/home/sia_luo/Project/agentic_robotics/data/source_motions/nas)，参考在 [reference_motions](/home/sia_luo/Project/agentic_robotics/data/reference_motions)，不依赖 tmp。数据集许可仍未知，不套用转换代码的 MIT 许可；support 全部 unknown、未声明 successors、未加入执行目录。来源见 [source_notes](/home/sia_luo/Project/agentic_robotics/docs/source_notes.md)。[组合 URDF](/home/sia_luo/Project/agentic_robotics/assets/robots/g1_revo2/g1_29dof_revo2.urdf) 有 51 revolute / 10 mimic。生产launcher此前按mimic解析为true生成并运行过 [旧正式机器人USD](/home/sia_luo/Project/agentic_robotics/assets/robots/g1_revo2/g1_29dof_revo2.usd)，当时原场景报告51 joints/82 bodies。用户随后要求直接替换为ScaleBFM官方身体：现已生成并切换到 [ScaleTrack身体＋Revo2正式USD](/home/sia_luo/Project/agentic_robotics/assets/robots/scaletrack_g1_revo2/scaletrack_g1_29dof_revo2.usda)，静态重开报告74刚体/51转动关节/10native mimic/1articulation。新旧证据须区分；静态计数不是PhysX运行或mimic动力学验证，详见下文资产替换记录。
+- 因已确认的 Isaac/cuRobo 依赖冲突，新增 [本地 kinematics 进程客户端](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/adapters/kinematics_client/process.py) 和 [stdio 服务入口](/home/sia_luo/Project/agentic_robotics/services/kinematics/service.py)。只传有界数值 JSON 和显式 joint/link 名称，复用子进程，支持 FK 分批、固定 pelvis IK、超时/故障关闭；不用外部环境、pickle 或网络端口。调用在离线/分析 worker 中，不能进入 50 Hz 控制 tick。在假 kinematics 传输检查之外，实际 CUDA cuRobo 的 14-link FK、完整 root 平移/旋转、左右腕扰动 seed IK、FK 回算和子进程退出已通过。修复了单腕请求误加载 14-link 目标集的问题，IK 单独选择目标 link 并保留原 YAML 关节锁定，同时显式传入同一个 device_cfg；不改上游。
+
+## 已做的检查与边界（历史记录）
+
+以下记录保留各次实际检查当时的结果；其中unknown不释放、证据过期拒绝、阶段许可等旧断言已由2026-11-23动作接纳修复替代，不代表当前要求。当前定向验证见后文“按用户要求取消模型动作准入门控”。
+
+- 合成接口检查覆盖：队列与真实 reference entry、模型偏移幅度/连续性及 nominal 记账、unknown 不释放、世界保持 retry、模型确认支持→释放→观察释放→退手→后续稳定完成、同批慢修订及下一 attempt 激活。
+- 实际 spawned model worker 使用本地假 client 的 RGB-D 传输、review/planner 解析与退出检查通过；未调用 API。
+- 新增应用生命周期诊断通过：真实目录读写和训练线程、同一个 learner/tracker 的两个 episode、初始 root SE(2) 对齐、手部 reset、启动失败清理、空 scope 拒绝和训练 drain 超时后停止请求。仿真器/tracker/model 为假实现。相关 composition、model dispatcher、spawned model、fast numerical 检查再次通过；模块 lazy import 与排除 .venv 的自有代码语法检查通过。
+- stdio FK/IK 的分批、复用、有限错误返回、清理及按名重排检查通过；这部分求解器是假实现。另行执行了真实 CUDA FK/IK：世界变换最大误差约 5.3e-8 m，左右腕 IK 位置误差约 6.9e-8 / 4.8e-8 m，均经 FK 回算核对姿态。目标来自同一模型的已知可达姿态，seed 对应肘关节偏移 0.1 rad；不是任务级碰撞、稳定支撑或 Revo2 指尖求解证明。
+- 原 11 项数值/接口检查已逐项重跑通过；新增真实文件读写、时间切片、目录加载、demo 绑定及非覆盖 CLI 检查通过，轨迹仍为合成数据。新增切片后再次执行 model dispatcher 兼容检查、compileall、CLI help/status 均通过。
+- 官方小样本视频已通过新 DemoReader 实际本地解码：230帧、0..4.58秒、7帧PTS选样正确；未调用API。它只用于schema/时钟检查，不作为完整任务示范。
+- 正式1135帧源的四个SHA-256（raw NPZ、视频、reference NPZ/JSON）已逐一复算一致，视频actual PTS与参考时间轴一致，measured q29/pelvis与保存参考匹配，14个body名称对应ScaleBFM配置；文件不依赖tmp。CLI新增可选 `--expected-video-sha256`，参数转交检查通过；本轮没有重复GPU FK，也没有把检查称为跟踪成功。
+- hardened raw importer 诊断已按模块方式重跑通过。直接运行脚本曾因 `tools` 不在sys.path而失败；从项目根执行 `.venv/bin/python -m tmp.diagnostics.arena_raw_import_check` 即可，不设置全局PYTHONPATH。
+- 正式源接入后，TaskCompiler解码/工具图像/挂起超时、runtime生命周期/异常清理、model dispatcher释放→退手→稳定观察/慢修订/retry诊断及自有代码compileall再次通过。这里的模型与物理仍为fake；没有API请求或Isaac执行。源码核查确认dispatcher会将准备后的切片按source ID/demo/phase/interval与编译阶段绑定，不需要把完整源直接登记成执行技能。
+- 较早一次 `atlas robot convert-usd ... --headless` 因未授权的 EULA 提示 EOF 而 exit1。用户随后明确授权，本轮使用 `OMNI_KIT_ACCEPT_EULA=Y` 和 `DISPLAY=:1` 实际重启，已越过许可提示；但扩展加载出现 Kit 配置 short-read 与 registry 依赖失败，未生成 USD。该次卡住的转换已主动终止（exit143），未调整驱动或第三方源码。官方 `isaacsim[all,extscache]` 的三项缓存依赖已加入 uv 锁，但同步在 Kit wheel SHA-256 校验失败后退出；EULA 不再是待确认事项。
+- 官方 ScaleBFM checkpoint、真实 cuRobo 数值求解、实际视频解码与以上假接口检查是不同证据，不能合并称为端到端仿真验证。
+- 新环境安装后，旧 compileall 命令递归进入嵌套 .venv，遇到第三方 chumpy 源码及安装遗留临时文件的语法错误；已把项目语法命令改为排除 .venv，检查自有 src/services/tools 后通过。未改动第三方源码或删除安装遗留文件。stdio 合成诊断需从项目根用 `python -m tmp.diagnostics.kinematics_process_check` 调用，直接文件运行缺少 services 导入路径；模块方式已通过。
+- 正式 CLI 已新增 `atlas demo compile` 和 `atlas run`，help/status 实际调用通过。`run_isaac_experiment()` 接入独立调试集和重新初始化的正式实验组；组内复用 application、learner/replay，只继承已经激活的 CompiledTask。内存汇总记录阶段、attempt、actor version、丢弃的学习 transition 与慢修订提出/激活次数，独立物理结果仍标记未评估。新增接口已做离线诊断，真实实验尚未执行。
+- 模型上下文现含实测 root XY/heading 和导航候选真实相对位移/转角；只读枚举工具不自动调用 `choose()`，不改变机器人 root。当前未连接同 episode 的可见空间与机器人/持物包络，净空仍为 unknown，不将它描述成已完成随机场景导航。
+- 原生模型操作面板与 runtime 已接线；worker 事件队列、单次 drain、内容体积均有界，队列拥堵丢弃展示事件而不阻塞最终结果。无消费者连续发出 10,000 条事件的离线检查通过。本轮修正了默认可见 CLI 没有创建面板的问题，新增独立当前状态标签，更新 episode/attempt/版本/阶段/参考/手部/tick 而不积累逐 tick 历史；外部 progress callback 移至有界队列线程，不在控制线程直接执行。阻塞 callback、状态字段接线和白名单检查通过。后续旧资产原场景检查已实际构造面板、追加场景信息并渲染30秒，但model_requests=0；真实模型事件展示/集成仍未验证，不把合成进度事件称为模型运行。
+- 独立复核后修正了调试/正式组在同进程重复启动 Kit 的问题：现在一次仿真器启动，调试 application 关闭并释放 tracker/learner 后再装配正式 application。结果记录 adapter 实际使用的 uint64 随机化种子；调试 episode 占用随机化序号，不能把 main seed 写成 base+index。attempt 摘要新增 episode_id，结果按本集过滤，丢弃 transition 字段明确为累计数。动态假资源检查覆盖单次启动、两份学习状态隔离、已激活修订继承与配置预算贯穿；不是实际 Kit 重启/物理实验结果。
+- 导航候选 world endpoint 改为与 `ReferenceManager.schedule()` 共用精确的最终参考帧接续变换，实测 root 与跟踪偏差单独返回；非零源坐标/转角和人为 tracking error 的数值检查通过。NAV_PREGRASP/CARRY 的已选参考在调度前检查已有 carrying/transition/safe-stop 声明，不自动选动作、不新增规划器；live clearance 仍 unknown。
+- Responses 工具 continuation 改为绑定具体响应轮次的私有 opaque handle，避免复用 call ID 串到其他轮次；完整历史可在第三轮及后续轮次重放，有界淘汰后明确失败，不悄悄丢 reasoning/function items。未完成响应不能触发工具执行；隐藏 reasoning 不进入公开输出或面板。两轮工具加最终答复、call-ID 复用、缺失 continuation 和严格 SSE terminal 检查通过。SSE EOF 缺空行的审查意见已撤回：未终止事件应被拒绝，不为兼容而放宽完成判定。
+- 所有一次性检查在 [tmp/diagnostics](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics)，不建立开发门控或 session/逐 tick 日志树。
+
+## 环境与资源状态
+
+- [根 uv.lock](/home/sia_luo/Project/agentic_robotics/uv.lock) 联合解析各组；本轮 base/perception/simulation 已实际同步：Isaac Sim/kernel 5.1.0.0、IsaacLab 0.48.8 metadata 与 SAM3 0.1.0 import 通过，Torch 2.7.0+cu128。root retarget 留第二阶段。SAM3 runtime `pkg_resources` 缺项用 setuptools<81（80.10.2）处理；hf CLI 的真实失败并非缺 click，而是 Typer 0.29.2 泄漏 `click.exceptions.Exit: 0`，固定 0.20.x 后 help/version exit0。未改 upstream。安装不等于 Isaac 运行。
+- [GVHMR 环境](/home/sia_luo/Project/agentic_robotics/tools/gvhmr/uv.lock) 已完成锁定和同步，hmr4d、pytorch3d、Torch 2.3.0+cu121、torchvision 0.18.0+cu121、OpenCV 4.11.0、AV 13.0.0 导入成功。尚未进行真实视频恢复。
+- 已确认 `isaacsim-kernel 5.1 → websockets==12` 与 `nvidia-curobo → viser>=1 → websockets>=13.1` 的不可同时满足冲突。虽生产 FK/IK 不用 viser，上游元数据仍声明它；不删改上游依赖，不用互斥 group 交替覆盖。独立 [cuRobo 环境](/home/sia_luo/Project/agentic_robotics/services/kinematics/uv.lock) 已完成锁定、安装与 FK/IK 模块导入（Torch 2.7.0+cu128、viser 1.1.1、websockets 16.1.1）；数值 GPU 求解与导入证据分开记录。
+- 初次安装的根分区空间不足及并行复制错误已处理：缓存和 TMPDIR 位于项目 tmp，copy linking，`UV_CONCURRENT_INSTALLS=1` 串行安装及完整重装修复部分安装。缓存保留但环境不依赖缓存软链接。本轮为实际 Isaac 扩展加载补入 `isaacsim[all,extscache]`，锁定成功，追加同步在下载 wheel 校验失败后停止；没有并行修改环境或重复启动安装。
+- 官方站点通过用户授权的命令级 `http://127.0.0.1:7897` 代理下载；不关闭 TLS、修改系统代理/SSH 信任或使用非官方镜像。
+- SAM3的HF匿名访问曾返回HTTP401；2026-11-19用户随后明确指定ModelScope `facebook/sam3`。已取得固定revision `f8ee5d16d5c30d0e87b1d22cbd358ce97761df56` 的3,450,062,241字节checkpoint，完整SHA-256 `9999e2341ceef5e136daa386eecb55cb414446a00ac2b55eb2dfd2f7c3cf8c9e` 与此前核实的官方HF文件相同。文件保存在 [sam3.pt](/home/sia_luo/Project/agentic_robotics/third_party/sam3/pretrained_models/sam3.pt)，不依赖tmp。ModelScope标注USER_UPLOAD，不能仅凭名称称官方镜像；来源与SAM License见 [source_notes](/home/sia_luo/Project/agentic_robotics/docs/source_notes.md)。无凭据发现、登录或TLS绕过。
+- 实际SAM3 CUDA检查通过：RTX5880上加载约16.28秒，官方录制第600帧（12.0秒，640×480）输入phrase `box`，首次推理约1.69秒，返回4个mask候选，Torch峰值分配4,066,229,760字节。没有选择哪个候选是任务箱子，没有虚构depth/相机标定，没有运行Isaac/API。首轮曾因BF16/FP32不一致失败；只在项目adapter采用上游示例要求的BF16 autocast，并将scores/boxes转换float32后转NumPy，重跑exit0。未改第三方源码。这是单帧数值/接口证据，不是吞吐基准、在线RGB-D、语义质量或任务成功。NVML、deprecated API和临时kernel cache目录警告仍出现但未阻止本次推理；没有改驱动/重启。GVHMR/检测器/SMPL-X仍是第二阶段资源。
+- 官方 raw 数据 `WilliamWang16/HumanoidArena_raw` 公开非 gated、CC-BY-NC-4.0；revision `fd66c68926abc90c0211ae2076c828a65b7be02d`。已取得230/914/1135帧三个有限候选，按明确名称重排 measured body29，时钟使用实际50Hz视频PTS，不使用不规则 wall timestamp。两条长视频可见夹箱、搬运、上架，不能因手标签全零否定搬箱。选定的 **1135帧/22.70秒源已正式持久化**：原始NPZ、paired video、manifest以及实际CUDA cuRobo完成的14-link FK参考都在data中，不依赖tmp。父线程 `demo inspect` / `motion inspect` 重载通过，source_demo_id已绑定。支撑仍unknown、successors空，未编造phase或可执行技能；释放/退手/稳定仍待模型序列判断。路径与边界见 [机器人示范说明](/home/sia_luo/Project/agentic_robotics/docs/robot_demonstrations.md)。
+- 原官方场景 ZIP 在初次下载和计划内续传发生 EOF 后，用户再次明确授权恢复下载。本次 HTTP206 补齐366,060,175字节，最终 **2,683,806,071字节**，1,406条目全部CRC通过，无重复/路径逃逸/软链接条目；已按原布局提取到 [Arena assets](/home/sia_luo/Project/agentic_robotics/third_party/HumanoidArena/isaaclab_twist2_g1/assets)。配置所需warehouse/box/shelf USD均存在；后续实际原场景运行发现若干本地/远程MDL失败，故材质闭包当前并不完全健康。ZIP未发现license/licence/copyright命名文件，不把源码许可当作资产许可。本地全文件SHA-256为`d0a0c6be2e47ac9a3b161ec9ca11a9d67908ef755fe0fd96445404938376447b`，未取得发布者独立checksum。此处“组合机器人USD仍缺、尚未进入原任务物理”是当时历史状态；正式USD与原场景初始化现已通过检查。
+- 初次追加`uv sync`因Kit wheel SHA不匹配而exit1。用户新授权后，从NVIDIA官方索引直接下载的匹配wheel完整通过大小和官方SHA校验；用`uv pip install --no-deps --link-mode copy`安装，再`uv sync --offline --locked --group perception --group simulation --no-install-package isaacsim-extscache-kit --inexact --link-mode copy`复用既有SDK/physics缓存，安装与同步均成功。distribution检查确认kit/kit-sdk/physics全部5.1.0.0。保留该同步命令可避免重新进入PyPI stub下载；根锁与正式配置未指向tmp，运行环境不依赖缓存软链接。
+- 最后的`uv pip check`仍exit1，唯一报错为Decord平台标签。已核实官方PyPI 0.6.0 wheel文件名`py3-none-manylinux2010_x86_64`与内部`cp36-cp36m-manylinux2010_x86_64`不一致；二进制为x86-64、动态依赖可解析，项目Python3.11实际导入及官方1135帧/50FPS视频首帧解码通过。2026-11-19用户明确允许忽略这一已知上游标签缺陷，不再作为环境阻塞。保留官方锁定artifact，不为消除报错重装Decord或修改WHEEL；检查实际exit1仍如实记录，也不声称依赖检查全通过。
+- 安装后实际运行可见`atlas robot convert-usd`，使用DISPLAY=:1及已授权EULA，约30.6秒到达`Simulation App Startup Complete`，约34.1秒关闭并exit0，产生约45MB的USD草稿。但日志仍有8处Kit配置short-read、3处USD schema读取`Operation not permitted`、缺失`omni.mdl.neuraylib`及多处机器人visual reference未解析。草稿保留在[tmp转换目录](/home/sia_luo/Project/agentic_robotics/tmp/conversions/g1_revo2_verified_kit)，未提升为正式机器人资产。没有实际截图确认健康GUI，也未进入原任务物理。Vulkan已枚举并激活RTX5880；NVML警告不能单独解释这些失败。未更改驱动或文件访问限制。详细诊断在[tmp日志](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/isaac_convert_verified_kit.log)。
+- 用户根环境文件中的 BASE_URL/API_KEY/API_MODEL 经自动export后使用，未打印凭据或替换服务/模型。首次连接拒绝已解除；2026-11-19新授权后，真实text、official-demo image和native function-call/result continuation三项均exit0。首次真实`atlas demo compile`仍exit1并报告unknown；随后一次有界诊断完成5轮真实响应，第5轮仍请求`read_demo_segment`，因4轮工具预算耗尽而停止，明确reason为`tool round budget exhausted`。这不证明示范缺阶段，也没有产生有效CompiledTask；不能把API连通检查当作编译通过。未访问硬件。
+
+### Kit 与离线编译的追加定位（2026-11-19，历史诊断）
+
+- **Kit直接失败链已确认，底层访问机制未完全确认。** [启动日志](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/isaac_convert_verified_kit.log#L2-L15)中的8处短读均停在0/4096/8192字节，涉及安装包、扩展缓存和IsaacLab多个目录；随后TOML不完整、MDL模块无法导入。[schema读取](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/isaac_convert_verified_kit.log#L274-L290)另有3处明确EPERM，继而schema定义缺失。抽查base.kit、core.nodes、replicator、test.collection及MDL扩展配置的完整大小/哈希与各自已安装wheel RECORD匹配；普通权限/归属正常，ext4可写、剩余129 GiB、inode/内存/文件句柄充足。这不支持持续文件截断、普通权限或资源耗尽，优先怀疑执行环境的文件访问干预；但检查shell为AppArmor unconfined、Seccomp 0、NoNewPrivs 0，没有相应内核审计记录，不能指定是某种sandbox/LSM，也不能排除全部瞬态或reader问题。
+- **visual引用仍有独立未决项。** 这些错误在Startup Complete之后的转换期间出现，不是启动读失败的起点。[UrdfConverter](/home/sia_luo/Project/agentic_robotics/third_party/IsaacLab/source/isaaclab/isaaclab/sim/converters/urdf_converter.py#L98-L134)没有把`make_instanceable`传给ImportConfig，因此不能仅凭草稿配置中的true就认定它是原因。读取转换器基类时也遇到EPERM，已停止；未翻转配置试错、修改上游、启动PXR/Sdf触碰被拒绝schema，或换工具/路径绕过。没有新的Kit启动或有效USD证据。
+- **编译的两类预算失败已区分。** 先前运行完成5次模型响应后，因第5次仍请求工具而耗尽4轮工具预算，非off-by-one。追加[真实工具trace](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/task_compiler_tool_trace.log)在第2次响应后则直接报`invalid or unauthorized tool result: too many media frames`：初始context已有task_spec/reference_catalog和7张全片概览，模型首轮又读两项元数据并读全片，返回的0/567/1134帧全部已在概览里；下一轮批量请求0–6、6–11、15–19、19–22.7秒四段。每段最多3张，预算按所有历史图像块累计且不去重；7+3+4×3=22是全部接受后的需求，实际在超16帧时中止，并没有把22帧发给服务。第2次请求开始还剩111.1秒，停止原因不是120秒超时、API失败或8MB字节上限。
+- **编译问题在工具语义与预算可见性，而非仅轮数太少。** 三个工具原description均为同一句泛化文本，角色提示未说明初始概览/已有元数据、每次3帧和累计16帧/8MB限制；多个调用可处于同一轮，所以只增加max_tool_rounds不能解决图像超限。目前没有按帧身份去重，也没有把剩余媒体预算反馈给模型。语义阶段是否真的齐全尚不能由这些失败判断；不得代填阶段或把unknown改成成功。
+
+- **一次不扩大预算的真实对照支持上述定位，但编译仍失败。** 仅在[tmp诊断包装](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/task_compiler_live_reason.py)中补充已有context/概览、具体工具用途、累计帧/字节/轮数说明；生产代码、角色配置、4轮/120秒/16帧限制均未改变。[对照trace](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/task_compiler_guided_trace.log)显示模型不再读取重复元数据或全片，而是依次请求0.8–3.4、19.4–22.5、3.8–5.8秒三段，第4次响应给出7阶段proposal。请求图像计数7→10→13→16，最终462,267字节；第4次请求仍剩102.27秒，随后返回完整响应，没有预算/超时错误。但最终为`unknown: invalid structured output: hand stage is incompatible with phase`，exit1，没有有效CompiledTask。这一轮只保存了proposal字段/阶段数摘要，未保存具体hand_stage，不能追溯断言哪一阶段或斜杠选项出错；诊断现已增加下一次可用的phase/hand_stage白名单摘要，尚未为此再发API请求。提示的手部选项与校验器允许集合一致，但斜杠写法不够明确；属于下一步输出schema/反馈检查，而不是扩大工具预算的理由。单次对照不是稳定性或语义正确性的证明。
+
+### 历史离线修改与普通终端复现（2026-11-20；在线额度于11-23另行删除）
+
+- 用户明确要求移除离线编译的累计帧数/图像字节数、工具轮数及总时长限制，不是把数字调大或让模型迁就预算。[VlmAgent](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/core/vlm_agent.py)的task_compiler角色已不再套用这些在线预算，[角色配置](/home/sia_luo/Project/agentic_robotics/configs/agents/task_compiler.yaml)的4轮/45秒字段已删除。在线角色原预算不变；媒体来源、数据格式、模型输出合法性和主动取消仍保留。
+- [BackgroundWorker](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/app/workers.py)已支持`timeout=None`，父子两端都不生成或比较截止时间；有限timeout的旧行为及显式关闭/终止保留。[ModelClient端口](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/core/ports.py)与[Responses适配器](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/adapters/responses/client.py)支持`timeout_s=None`，真实传给urllib的也是None，不使用巨值/无穷大。无deadline的活跃历史不再被32个continuation缓存上限截断，有限在线请求仍沿用旧LRU。取消token会在读写边界检查，但不能声称能直接打断已经阻塞的urllib connect/read；强制取消仍由上层关闭worker完成。适配器的响应报文大小检查不是图片累计预算，本轮未改动。
+- **早期装配阻塞现已解除。** [公开接口诊断](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/offline_timeout_api_probe.py)此前调用`compile_demonstration(timeout_s=None)`返回`ValueError: invalid compilation budget`，当时装配源码EPERM，CLI仍有120秒默认。随后一次正常Read成功，无换路径、权限变更或缓存恢复；现已完成公开API、两个CLI、父worker及视频probe/decode的None默认接线，并移除离线源帧数/时长、初始/单次读取帧数上限。在线默认不变，不使用无穷大或极大数值；主动取消及调用者显式选择的有限timeout保留。这个文件恢复正常读取不证明其他EPERM已解决。
+- 检查已通过：新离线核心fixture完成6次工具调用/7次模型响应，累计35帧、含超过8MB的真实编码PNG，模拟时钟推进超过120秒，仍产生结构合法CompiledTask；在线4轮/16帧/8MB检查和离线媒体授权/取消保持有效。原spawned编译与有限timeout挂起检查、worker watchdog、新None deadline worker检查、Responses多轮/None deadline/超过32轮活跃历史检查以及项目语法检查均通过。模型响应和物理是fake；没有新真实API/Isaac执行或任务成功。
+- 用户普通终端运行的[转换日志](/home/sia_luo/Project/agentic_robotics/tmp/conversions/kit-terminal.QA3lAV/convert.log)仍有13处短读（第3–21行）、1处schema EPERM（第3126行）、MDL缺失和RTX Hydra context创建失败（第3390–3391行）。虽然到达Startup Complete（第3396行），随后仍有82处`linkPrim ... not created`，小型USD输出不是有效机器人。进程已退出，日志没有记录shell退出码；不能推断它成功。普通终端未消除读取异常，故撤回“仅代理工具执行层造成”的优先归因；具体文件读取原因仍未知。
+- 驱动安装不一致已确认：当前加载NVIDIA内核模块570.172.18；`nvidia-smi`退出18并报告`Driver/library version mismatch`与尝试使用的`NVML library version: 580.178`；动态链接器指向安装的580.178.04 NVML库。Kit也记录NVML mismatch，但Vulkan仍列出激活的RTX5880-Ada-48Q。不能把此事直接等同Isaac5.1版本不兼容，也不能认为它解释了普通配置文件短读/EPERM。未改驱动、重启、读取被拒绝schema或再启动Kit。
+
+### 已收束的环境对照（2026-11-20）
+
+- 用户普通终端的系统调用跟踪与应用日志已分析：[strace 运行](/home/sia_luo/Project/agentic_robotics/tmp/conversions/kit-strace.HIfEqC/convert.log)未复现异常短读或 EPERM；几个此前失败的 schema 在对应 syscall 中完整读取。进程退出 0，但仍有 360 条未解析 visual 引用警告（不是唯一缺失 link 数），最终资产尚未验证。另明确暴露 `isaaclab_tasks` 导入 `h5py` 失败，不能归因驱动。strace 会改变时序，此次不复现不是修复证明，也不证明受拒项目源码恢复访问。
+- 用户授权的 `env_isaaclab` 对照：Lab 入口因 Sim 5.0 与实际 Lab 5.1 experience/importer 要求不一致退出 55；原生 Sim 5.0 入口虽然返回 0，但有 7 处短读、3 处 schema EPERM 及多项扩展失败，不能作为健康基准。
+- 用户随后要求只做一次 `haic` 启动对照并回到本仓库，不修外部环境。该次原生 Sim 5.1 启动退出 139，[日志](/home/sia_luo/Project/agentic_robotics/tmp/conversions/haic-native-startup.DXUrb4/startup.log)有 7 处短读、明确 segmentation fault，崩溃栈包含 OmniGraph 插件启动路径，未到达 Startup Complete。未加载机器人或执行物理，根因未定位。
+- 外部对照已结束；没有修改其依赖/源码，正式实现仍使用项目 uv。后续聚焦项目已确认的依赖缺项、USD 最终结构和原计划，不扩大为外部环境修复或驱动排查。详细历史调查仅保存在 [临时报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/eperm_investigation_20261120.md)。
+- 项目 simulation 组已声明 `h5py>=3.11,<4`；使用项目 `uv pip` 从官方 PyPI 单独安装 h5py 3.16.0，真实 HDF5 内存读写通过。NumPy 仍 1.26.0，Torch 仍 2.7.0+cu128，Isaac 及三缓存仍 5.1.0.0，Decord 未重装。但 **uv.lock 尚未更新**：网络恢复后，`uv lock` 读取项目临时缓存中的 isaacsim-replicator 构建元数据返回 EPERM；随后一次正常尝试又在 isaacsim-kernel 的 PKG-INFO 返回 EPERM。锁文件 SHA-256 前后相同，均已停止而未换缓存或绕过。当前依赖声明与锁不同步；不要把本次局部安装称为 locked sync 完成，也不要直接重新执行同步导致已验证 Kit wheel 被重新下载。
+- 代理问题已区分：旧服务器端口 7897 拒绝连接，官方 PyPI 直连 DNS 超时；BaoCode 已有的转发实际为 Mac:7897 → 服务器:17897。使用该已有转发后官方 PyPI HTTPS 返回 200，h5py 下载成功。没有改系统代理、创建新转发或更换镜像。
+- 360 条 visual 警告实际涉及 15 个空视觉链接（base、IMU/相机/雷达框架及双手指尖框架），每个重复 24 次；这些 URDF 链接本来就无 visual。最终引用从 base 层的链接 visuals 指向 physics 层不存在的 `/visuals/<link>`，不是 360 个缺失物理链接，也不是已证明手部/身体网格缺失。独立 USD bootstrap 在 Stage.Open 返回前因 usdMedia plugInfo JSON 为空失败；没有修复 bootstrap 或把它算成完整结构验证。随后实际使用项目正常 Kit 入口检查既有输出，没有重新下载/转换。
+- **停服前的项目 USD 检查未执行成功**：[正常 Kit 入口日志](/home/sia_luo/Project/agentic_robotics/tmp/conversions/project-usd-inspect.AV6rAn/inspect.log)出现 6 处短读、4 处 schema EPERM。`omni.ui` 扩展配置自身短读为 0 字节，随后大量导入失败；[最终 traceback](/home/sia_luo/Project/agentic_robotics/tmp/conversions/project-usd-inspect.AV6rAn/inspect.log#L5130-L5146)显示 AppLauncher 在 `_hide_stop_button()` 导入 toolbar/omni.ui 时失败。只输出 before_startup，没有到达 opening_existing_usd，也没有生成结构报告。进程虽退出 0 且出现 Startup Complete，均不能覆盖该失败。未加载机器人或运行物理，不针对下游报错盲目安装 omni.ui，也不反复启动或删除尚未验证的 USD 引用。
+- 补 h5py 后的 `uv pip check` 实际退出 1：207 个包中仍只有 Decord 官方平台标签不兼容；保留用户已接受的原始 artifact，不重装/改标签。
+
+### 正式离线编译已通过（2026-11-20）
+
+- 无预算接线完成后，真实 spawned 检查以假模型和合成视频完成20张初始/38张累计帧、6次工具调用；用户显式有限timeout、运行中取消、预取消不启动worker和在线原限制均保留。这是接口检查，不是真实模型或物理证据。
+- 新一轮真实生产CLI首先因`unknown physical predicate`失败。角色原来要求填写谓词却没有列出准确名称，现已补齐代码接受的grasp/support/done枚举；手部字段明确只能选择一个字符串，工具说明使用具体docstring。输出校验没有放宽；错误信息补充阶段、允许值和实际值。
+- **随后真实生产`atlas demo compile`退出0，返回经过校验的`CompiledTask`，stderr为空。** 使用用户已配置的准确服务/模型、官方paired robot demo和真实测量/FK源，没有guided诊断包装、替换provider、默认超时或新增媒体限制。[实际结果](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/live-compile.GZtPBV/compiled.json)是一次性运行记录，不是正式运行依赖。
+
+| 模型返回阶段 | 示范时间（秒） | hand_stage |
+|---|---|---|
+| reach | 0–2 | preshape |
+| contact | 2–4 | close |
+| lift | 4–5 | close |
+| carry | 5–10 | carry |
+| place | 10–21 | carry |
+| release | 21–21.98 | release |
+| retreat | 21.98–22.70 | open |
+
+所有阶段绑定`arena_twist2_1776605980780576_measured`；`predicate_params={}`沿用后续观测要求，不是宣称这些谓词已为真。阶段边界是模型推断且通过结构/来源校验，并非人工标注精度或仿真成功证明。
+
+- 已用现有正式`atlas motion slice`命令切出七段参考，帧数依次100/100/50/250/550/49/36，共1135帧。它们现已正式保存在 `data/reference_motions/arena_twist2_1776605980780576_measured_{reach,contact,lift,carry,place,release,retreat}.{json,npz}`，不依赖tmp。时间、位置、关节速度和身体线/角速度拼接后与源数组完全相同；四元数因`ReferenceMotion`重复归一化最大差异1.11e-16。首次逐位相等检查因四元数2.78e-17舍入差异失败，定位后仅将诊断中四元数比较改为4个float64 epsilon的绝对容差；生产切片/归一化和原始轨迹未改。
+- 这七段虽为正式数值资产，但仍非可执行catalog技能：支撑为unknown、`allowed_successors`为空，未虚构hold/safe-stop。数值摘要也显示carry末帧root速度约0.653 m/s，不能把该切点当作已停止或冻结末帧制造hold。这里只报告参考数值，不据此判断箱子承重/抓握。
+- 源ID与执行切片接线本身已存在：dispatcher将模型选择的目录motion ID按`source_reference_id`、demo、phase和精确interval匹配CompiledTask；不需要新协议桥或自动物化层。此前`atlas motion catalog`因空索引退出1是历史状态；当前catalog仅含初始等待hold，实际命令已退出0。
+- 新增正式`data/reference_motions/nas_standing_hold_A351_3p52_4p08.{npz,json}`，来自既有正式NAS源的frames 176:204（3.52–4.08秒，共28个实际帧），未覆盖源文件且不依赖tmp。它按名称显式排列到控制body layout，并保留原始速度与root motion。正式JSON的`kinematic_double_support`仅记录轨迹分析：双踝高度0.031688–0.034696米、最大速度0.007563 m/s、坐标跨度≤0.000388米，并记录阈值、方法、假设源地面为0及不确定性；这不是力接触、箱体支撑或承重证据。批准计划允许用轨迹分析准备该等待hold，不要求把force contact作为前置条件。
+- 源循环漂移原样保留，每周期约0.000578米/0.00381弧度，故不是严格静止。重复接缝为双踝≤0.001315米、关节≤0.04931弧度、线速度≤0.02568 m/s、角速度≤0.25944 rad/s；现有检查通过280个preview ticks。catalog目前只有这个初始等待hold，导航、操作、持物与stop/transition链仍缺；真实ScaleBFM物理跟踪仍待结果，不能从catalog检查推断通过。
+- 定点官方阶段分析保存在`tmp/diagnostics/official-phase-seams`，未改正式数据/配置。六处相邻切点在现有未平滑的端点SE(2)对齐检查下，lift→carry、place→release、release→retreat数值符合现有阈值，另外三处不符合；不是完整可执行图或物理失败证明。在四个指定足端低速邻域内，最长可直接循环的候选仅为源frames[698,710)（13.96–14.20秒，12帧）；这只是数值候选，未登记为carry/支持hold。其余窗口足端稳定不等于全身可直接循环。
+- 批准方案§4.6.4明确允许相容支撑状态之间的位置/关节平滑过渡、四元数插值及足端漂移/速度约束；目前代码的端点检查不能替代尚缺的过渡编辑。切片API不生成新帧，不等于全局禁止有来源记录的受约束派生过渡，也不能增加“所有未编辑片段必须天然完全接缝”的前置。真实起步/停止/步态仍需保留，不将任意混合或冻结摆腿当作过渡。mode7的future输入实际是14-body位姿而非参考q/dq/速度，参考q接缝检查是保守约束，不等于actor输入连续性的完整证明。
+
+**官方示范→模型编译→正式数值阶段参考、正式机器人USD、原场景初始化及RGB-D已通过检查；catalog已从空库推进到仅含初始等待hold。导航/操作/持物/停止链、模型控制闭环、ScaleBFM物理跟踪和任务成功仍未通过。**
+
+### 并行修复调查：驱动库选择与系统证据（2026-11-20）
+
+- 新只读检查确认系统同时存在570/580版本NVML；默认NVML、libcuda和PTX JIT软链接指向580，GLX指向570，内核与磁盘模块均570.172.18。用项目Python显式加载现有570 NVML后，初始化、驱动查询、设备计数、关闭全部返回0；只对单次`nvidia-smi`设置匹配NVML的LD_PRELOAD，也正常返回RTX5880-Ada-48Q、570.172.18、49152 MiB。没有修改软链接、系统环境或驱动。这证明NVML默认库选择不一致，但不证明Isaac/图形栈健康，也不解释普通文件EPERM。
+- 网上检索到Isaac5.1官方列出的tested Linux driver为580.65.06；vGPU19/R580 guest不能随意配18/R570 manager。当前48Q设备及lxc/kvm混合标记不足以确定全部宿主层级，不能直接要求用户升级guest或重启。相似NVIDIA论坛零字节读取案例发生于Windows，不能照搬清缓存作为本机修复；fanotify公开文档说明读文件可返回EPERM，但没有证据指向本机某一安全产品。直接网页抓取未通过域名/网络校验，结论限于可见检索内容；来源见[本轮调查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/isaac_lock_repair_findings_20261120.md)。
+- 本轮读取reference_manager源码也出现EPERM，已停止；与此前正常读取并存。用户已亲自执行[只读系统诊断](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/inspect_read_denial_context.py)：sudo下auditctl仍返回EPERM、auditd无本次启动日志。211个可见进程中，tracker-miner-f只有通知事件；corplink-uc的flags0x6是FAN_CLASS_CONTENT|NONBLOCK，mask0x20000是FAN_ACCESS_PERM。其sdev0x1030000a与本地核实的/home设备259:10完全一致，覆盖项目、.venv与uv-cache。这是能解释跨树读取EPERM的最强具体机制线索，但仍缺时间/路径/PID对应的FAN_DENY或产品策略事件，不能宣称已证实拒绝来源。当时尚未获得停服授权，方案是请管理员查Corplink事件/策略；随后用户明确授权并亲自临时停服，实际对照见下一节。没有更改访问规则/权限或迁移目录。
+- 该轮停服前调查时根锁仍未改（后续实际更新见下一节）。uv重新解析需要读取已锁定Isaac组件的sdist元数据，并不以安装环境替代完整依赖图；当前pyproject的NVIDIA来源映射与旧锁里的组件PyPI来源也需在修复读取后通过dry-run核对。不能把添加h5py当成只需手写一条锁记录，也不以换cache或sudo运行uv绕过。没有新Isaac启动或物理验证。
+
+### 用户授权停服后的实际复查（2026-11-20）
+
+- 用户明确要求临时停止飞连，并亲自执行 sudo；本轮助手没有 sudo、kill、disable/mask、卸载或改策略。复查 `corplink.service` 为 inactive/dead、MainPID=0。因 unit 使用 KillMode=process，仍有用户态 corplink-uc PID382944（父进程 runuser）；普通权限检查该进程未发现 fanotify fd，不将服务停止等同所有产品进程消失。此前指定时间窗的 Corplink journal 仅有 `dmidecode -t 4` 的 sudo 会话，不是拒绝决策记录。
+- 此前被拒的 reference_manager.py 正常 Read 成功；原 `tmp/uv-cache` 的 uv 解析以及三次有明确目的的项目 Kit 检查均不再出现 EPERM/短读。没有改变读取路径、缓存、文件权限或驱动。停服前后的跨 uv/Kit 对照强烈支持飞连读取检查与此前文件访问故障有关；没有捕获具体 FAN_DENY/策略事件，不进一步断言哪个产品策略导致。
+- **根依赖锁及保留式同步已完成。** `uv lock --dry-run` 与 `uv lock` 均 exit0，222→223 个包，仅增加 h5py3.16.0 及 root simulation 依赖元数据；现有包版本、来源、artifact 和顶层锁元数据均未变。锁 SHA-256 更新为 `d1f17aed8950bcbb8ae9b0092a31074c41602c450139f4ef8c6e87278e8998f8`。[原锁、完整 diff 与实际命令日志](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/uv-lock-update.20261120-Upd1eK)留在 tmp。既有 Isaac 组件 PyPI/NVIDIA 来源布局未被本次重写。
+- 最初 sync dry-run 还想重装 Decord，已按用户接受该官方标签缺陷的要求保留。实际执行 `uv sync --locked --group perception --group simulation --no-install-package isaacsim-extscache-kit --no-install-package decord --inexact --link-mode copy` exit0，只刷新 editable atlas-harness；NumPy1.26.0、Torch2.7.0+cu128、Isaac与缓存5.1.0.0、h5py3.16.0均保持。`uv pip check` 实际仍 exit1：207包中唯一不兼容为 Decord 的平台标签；没有重装/改标签，也没有把 exit1 写成通过。
+- 停服后首次正常 AppLauncher 已通过 omni.ui 并到达打开既有 USD，但没有结构报告。给临时检查脚本补上关闭 Kit 前的异常输出后，第二次明确报 `AttributeError: 'Stage' object has no attribute 'GetCompositionErrors'`。这是诊断脚本使用了当前绑定未提供的 API；原先 finally 中的 Kit 关闭使进程返回0而未保留 traceback。第二次外层诊断按报告缺失返回1。没有据此重装 Isaac 或修改上游。
+- 修正临时脚本兼容性后，第三次检查 exit0，确实生成[结构报告](/home/sia_luo/Project/agentic_robotics/tmp/conversions/project-usd-structure.A5Nf2X/report.json)，[日志](/home/sia_luo/Project/agentic_robotics/tmp/conversions/project-usd-structure.A5Nf2X/inspect.log#L376)包含 inspection_complete。检查的是此前用户 strace 转换的旧 USD，没有重转换/编辑/晋升资产。82个URDF链接全部存在；所有URDF含visual的链接均有网格；共128个Mesh、51个RevoluteJoint，articulation root为base_link。当前绑定不提供的完整 composition-error 查询保留 null/unknown，不写成0。
+- **旧产物的资产检查结果：**15处未解析visual引用均来自本来无visual的base/sensor/fingertip链接；未移除任何引用。源URDF明确有10个mimic关节，旧转换配置的 `convert_mimic_joints_to_normal_joints=false`，但旧组合stage中查到0个Mimic schema。后续已定位并修正解析开关，新转换的十个约束检查见下一节；不能把51个关节存在等同Revo2正确工作。用户要求这15处空visual没有具体运行影响就忽略，不再作为独立阻塞项。
+- 最终日志中短读0、EPERM0、MDL缺失0；NVML/NGX/OptiX仍有13条Error，系统570/580混库未改。该次旧USD静态检查当时未运行物理、未加载原任务场景、未验证RGB-D或模型面板，正式机器人USD也仍缺；这些是历史边界，后续正式USD/原场景/RGB-D检查已通过。该次检查时执行catalog仍空，这是历史状态；当前已加入一个初始等待hold，catalog命令退出0。实际 `atlas status` 正常返回，仅代表本地资源状态；本次没有source API环境文件或请求API，不把其中环境变量未导出当成已配置服务丢失。
+
+### 六路手部接口与原生 mimic 修复（2026-11-20）
+
+- 用户确认物理手每手六个独立自由度，按开合/旋转比例控制。现有仿真接口同样是六路：拇指屈曲、拇指对掌、食指、中指、无名指、小指。每手11个旋转关节由6个主动关节和5个distal跟随关节组成，不需要把接口改成11路。软件展开11个目标值不等于给被动关节施加驱动；现有actuator只覆盖metacarpal/proximal，故旧USD缺少mimic是实际的耦合缺口。
+- 本地[IsaacLab转换器](/home/sia_luo/Project/agentic_robotics/third_party/IsaacLab/source/isaaclab/isaaclab/sim/converters/urdf_converter.py#L129-L130)把 `convert_mimic_joints_to_normal_joints` 直接传入 `set_parse_mimic`，与字段名字暗示的含义相反。仅修改本项目[转换包装](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/adapters/isaac_arena/robot_asset.py#L14-L35)为True并纠正注释；没有修改第三方源码、六路比例接口、执行器分组或手工补schema。
+- 通过正式 `atlas robot convert-usd --force` 在新临时目录转换，使用项目环境、`DISPLAY=:1`、`headless=False`及已授权EULA。转换与后续检查均exit0，并实际生成[结构报告](/home/sia_luo/Project/agentic_robotics/tmp/conversions/robot-mimic-native.d1e9Oi/report.json#L220)。新USD恰有10个原生 `PhysxMimicJointAPI`：左右手各5个distal；每个reference关系均指向同侧对应proximal。拇指/食指/中指/无名指/小指的gearing分别为-1.0945/-1.131/-1.267/-1.252/-1.271（浮点精度内），offset全0，与URDF方程逐一匹配；未发现follower drive属性。Importer输出的naturalFrequency=25、dampingRatio约0.005尚未做物理响应验证，不将结构中的倍率等同接触下无误差跟随。
+- 82个URDF链接全部保留、全部应有visual的链接都有网格，仍为128个Mesh/51个RevoluteJoint。15处已知空visual未清理；按用户要求不作前置修复。当前绑定不支持的完整composition-error查询仍为null/unknown。
+- 两份新日志均为短读0、EPERM0、MDL提及0；各有13条NVML/NGX/OptiX错误，图形栈未修。[新产物及日志](/home/sia_luo/Project/agentic_robotics/tmp/conversions/robot-mimic-native.d1e9Oi)仍在tmp，未覆盖旧USD、未晋升正式资产。报告明确 `physics_executed=false`、`task_scene_loaded=false`：已修复并核实schema缺口，尚未验证实际六路命令下的跟随、抓取接触、原场景RGB-D或ATLAS成功。
+
+### 用户确认与当前集成方向（2026-11-20）
+
+用户明确要求跳过单独的手指物理跟随验证，接受官方手资产并直接推进原场景ATLAS集成；这项验证记为按用户要求跳过，不记为已通过。用户亲眼看到此前启动的Isaac Sim原生界面正常显示，确认GUI/显示环境可用；NVML错误按用户要求忽略，不再作为阻塞项。不做驱动或警告清理，只处理后续实际执行错误。
+
+### 原场景实际集成（2026-11-20）
+
+- 生产launcher已自动生成正式 `assets/robots/g1_revo2/g1_29dof_revo2.usd` 与configuration layers，并以正式mimic解析配置加载，不依赖tmp转换稿。第二次原场景检查进程实际exit0；报告为51 joints、82 bodies，实际derived seed为`11400714785074694806`。
+- 原生PhysX初始化约436.6秒返回，约477秒取得RGB-D。第一次360秒主超时加15秒终止宽限后exit137，只是超时历史，不能作为死锁证明；没有修改async rendering，也没有简化碰撞或场景，当前证据不能确定等待很长的确切原因。
+- RGB为640×480，画面可见红桌上的箱子和机器人双手，像素范围1–253。307,200个depth像素全部为有限正值，范围0.104728–2.310653米；内参`fx=fy=243.2, cx=320, cy=240`。这是原场景/机器人/相机实际初始化证据，不是对象语义或成功判断。
+- 原生模型操作面板已构造、追加场景信息并渲染30秒；但报告明确`model_requests=0`、`control_ticks=0`、`sim_time_s=0`。因此尚无真实模型事件接入、ScaleBFM跟踪、控制闭环、搬运或任务成功证据。
+- 首次100-tick控制集成尝试再次越过场景初始化，但在`compose_application → reference_catalog`导入新增`reorder_motion_layout`时失败，未进入控制循环、没有生成报告。长初始化期间并行修改依赖造成的新旧模块版本不一致是当前最符合证据的解释；新进程已能正常导入，并通过包含真实1135帧源的名称重排检查。Kit关闭使进程退出0，不代表此次控制通过。临时诊断已将装配纳入异常报告范围，并由外层检查报告、100个实际tick及终态图片；固定代码后的重跑已真实完成3个控制tick（0.06秒），在第4次步进前因`right_elbow_joint`的PD目标超出包装层soft limits而终止；报告`completed=false`，外层正确exit1。已读取终态RGB，最后root高度0.782632米；这不是100tick通过、稳定跟踪或搬箱成功。报告在`tmp/diagnostics/recorded-hold-tracking.rhtdmC/report.json`。官方ScaleTrack并不按0.95软限位裁剪推理PD目标，当前包装层额外拒绝是实际触发的接口差异；随后只读核实官方MJCF、组合URDF与正式USD右肘均为[-1.0472,2.0944]rad、effort25、velocity37rad/s，排除转换限位错误。adapter现从launcher接收明确body29名称，仅对这些冻结策略PD目标保留原样传递；手部位置范围、名称/finite检查及物理关节/执行器限位保留。未裁剪raw action或更改q_target公式。mock-boundary检查覆盖乱序名称、未裁剪目标、手部越界、NaN/Inf、缺失名称和四子步，均通过；项目compileall通过。这些不是物理证据。修正后的原场景重跑实际完成32tick/0.64秒后跌倒并终止；`completed=false`、`model_requests=0`，报告在`tmp/diagnostics/recorded-hold-pd-targets.3u556D/report.json`，终态RGB已实际查看。最低root高度0.437795米、最大root跟踪误差0.635520米；29次body PD调用目标超出位置范围，最大超出3.79125rad（右肘目标5.88565rad），实际测量关节最大越界仅0.000494rad。物理范围约束仍生效，但100tick/稳定跟踪未通过。跌倒根因尚未确定，正在核查actor输入、参考与初始状态坐标一致性；没有盲改增益、裁剪动作、改驱动或连续重启碰运气。
+- 跌倒后的CPU合成输入对照已保存在[脚本](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scalebfm_feature_parity.py)和[结果](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scalebfm_feature_parity.json)。独立转写官方公式与production tracker的proprio最大差3.58e-7、mode7 task输入最大差7.15e-7；prior raw-action history及q_target公式逐值相同。没有发现本次合成输入下的actor特征构造差异；不是Isaac/稳定跟踪/初始参考兼容性/任务成功证据。后续临时控制诊断已实际捕获首帧和最后四帧的有限actor输入/输出快照，不新增生产逐tick日志。静态对照还发现default初始姿态与hold有最大0.58207rad关节差异、约11cm踝部位移差；而URDF/XML FK与记录14body位姿相符，29body USD驱动全为force，不是acceleration。随后仅在临时脚本使用reference-state初始化的受控原场景对照，保留XY/yaw/手/seed/控制器/增益且仍由adapter唯一reset，初始q误差降至4.52e-8rad，但在35tick/0.70秒后仍跌倒：rootz0.413887m、maxrooterror0.650049m、completed=false、model_requests=0；外层exit1。报告、真实runtime actuator参数及有限输入位于[对照目录](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/recorded-hold-reference-reset.CMFlwJ)，start/final RGB已实际查看。这排除了“只消除初始q差异就能解决”的推测，未确定全部跌倒原因。用户本轮明确建议加入跟踪前插值；已接入[启动参考构造](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/core/reference_entry.py)、ReferenceManager transient entry、TrackingLoop/dispatcher/runtime与直接配置。默认2秒/101样本，q/root quintic与SO(3)端点角速度插值后由同一tracker的无状态FK生成14body，测量link-origin速度来自Isaac已完成COM-offset修正的body_link_vel_w，不能再重复转换。entry中间帧support为unknown，仅末帧接原hold参考标注；此默认初态足端位移约0.11381m，明确不是固定支撑脚转移。max q速度0.58968rad/s、max q加速度1.03079rad/s²、max body速度0.13562m/s，CPU数值范围检查通过。future6跨entry末帧/hold1，不重复hold0、不重新SE(2)锚定、不reset history；model请求等entry结束。真实冻结actor在固定假状态下200次CPU调用及接口检查通过，覆盖一次episode reset、非catalog entry、缺测量速度拒绝；没有physics，不是稳定跟踪。随后原场景插值对照实际执行52tick/1.04秒后跌倒，尚未完成2秒entry、post_entry_control_ticks=0；rootz0.442635m、maxrooterror0.616121m、completed=false、startup_entry_completed=false、model_requests=0，外层正确exit1（Kit仍exit0）。[实际报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/recorded-hold-smooth-entry.l4OzrC/report.json)及start/final RGB已读取查看；有界输入证实首帧future body位置与native测量逐值相同，首个q_target−测量q最大0.25889rad、RMS0.10110rad。末四帧实际root误差持续增大，不能将后期大raw输出当作初始根因或把单次更长存活时间称为稳定性改善。PD目标最大越界3.63469rad，实际关节最大越界0.000562rad，物理限位仍有效。200tick/完整切入/稳定hold均未通过；不盲目加长插值、改gain或clip后重复启动。
+- 原始资产闭包仍不完全健康：本地`M_TrafficCone.mdl`中的`OmniUe4Base_1`无法解析，多个远程packing-table MDL也加载失败。它们与历史short-read/EPERM不是同一问题；本轮不声称全部材质闭包健康，也不为此替换原场景。15项空visual警告和NVML告警继续按用户指示忽略，除非出现具体执行影响。
+
+### 跌倒后的物理接口只读核查（2026-11-20）
+
+- 官方ScaleTrack训练与当前实现均使用IsaacLab/PhysX的`ImplicitActuatorCfg`，5ms物理步长、四子步保持同一位置目标、零速度目标与零前馈力矩；源码层面未发现显式/隐式PD、动作频率、目标传递或已配置延迟的差异。官方MuJoCo部署中的显式PD不能反推训练也使用显式PD。此核查没有新运行物理，也不能证明PhysX内部约束求解/饱和的实际数值响应相同。来源为[官方机器人配置](/home/sia_luo/Project/agentic_robotics/third_party/ScaleBFM/ScaleTrack/source/scaletrack/scaletrack/robots/g1_29dof.py#L57)、[项目机器人装配](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/adapters/isaac_arena/task.py#L124)与[四子步执行](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/adapters/isaac_arena/adapter.py#L78)。
+- 有限输入中的`implicit_actuator_estimated_effort`是在本条actor调用和物理步进之前读取的缓存：通常对应上次执行器更新，首tick则可能是初始化/reset缓冲。它不是本条新`q_target`的响应，也不是PhysX实测驱动力矩或接触力。已在[临时诊断脚本](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/isaac_recorded_hold_tracking.py)补充后续输出的采样时序、力矩估计关节顺序及Nm单位；项目解释器`py_compile`通过，历史JSON保持不变。后期估计饱和不能据此确定首次失稳原因。
+
+- **已核实实际组合USD的足底碰撞差异，不再只是XML推测。** 项目正式机器人每脚为4个半径0.005m的ankle-roll球体，并有active ankle-pitch STL凸包；本地官方ScaleTrack配置实际选择的组合USD每脚为7个半径均0.01m的X轴胶囊体，ankle-pitch碰撞scope为空。两边碰撞体都active且collisionEnabled；不是父节点关闭了足底碰撞。官方配套XML右脚个别0.008m半径与实际USD不同，因此结论以组合USD为准。此差异未被修改，也没有被证明是跌倒原因。
+- 项目实测tick0的hip/knee/ankle关节角与ScaleTrack nominal一致（-0.312/0.669/-0.363rad）；不能从hip-link世界四元数反推出关节角。项目root初高0.8m沿用Arena，ScaleTrack nominal为0.76m。实际踝部origin约0.078302m；忽略微小旋转时，仅四个足底球的下缘约高于z=0地面0.0433m。额外ankle-pitch凸包是否先接地未知，不能据此宣称机器人完全悬空或把4cm高度差当作根因。自碰撞关闭及地面材质设置沿用Arena，与ScaleTrack不同，但不是已证实的项目故障。
+- 只读审查完整结论及来源保存在[临时物理接口报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/frozen_body_physics_audit_20261120.md)。当时提出的一项区分观察是保持场景/控制/资产不变，捕获准确初始collider-floor间距及首段逐物理子步接触力，若接口实际可得再记接触形状；不能从单个net force推断具体碰撞体。4.33cm自由落体估时约94ms，因此只记录首个20ms控制tick不足以覆盖可能首次接地，可考虑120ms/24substep的有界窗口。此观察尚未运行；没有新Kit启动、碰撞/增益/出生高度修改，也没有把诊断接触测量加入模型语义或learner。
+
+### 按用户批准替换为官方 ScaleTrack 身体（2026-11-20）
+
+- 用户要求直接采用ScaleBFM机器人资产，并批准保留Revo2与原Arena场景的具体组合方案。不是仅修改旧足底，也不把旧资产首接触诊断作为前置。旧32/35/52tick跌倒证据保留，根因尚未确定。
+- [组合工具](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/adapters/isaac_arena/robot_asset.py)引用实际[官方组合USD](/home/sia_luo/Project/agentic_robotics/third_party/ScaleBFM/ScaleTrack/source/scaletrack/scaletrack/assets/robots/g1_29dof/g1_29dof.usda)的default prim，保留PhysX/Sensors variants，不混入源stage额外顶层prim。只从旧正式USD按拓扑复制44个手部links、内部关节、两个fixed mounts及必要几何/材质；匿名session解除所选实例，内存flatten，重映射关系/连接并保留原生schema。两腕各自的fixed-hand visual/collision half_sphere停用，其余官方身体惯性、关节、非手部碰撞保持。新文件不依赖tmp，也不引用整个旧机器人。
+- 手部刚体初始变换按官方腕部和现有mount重建；两个fixed mount世界frame一致。保留每手六个主动关节与五个native mimic，按各关节实际轴检查referenceJoint/gearing/offset，无follower drive。结果是**官方身体惯性＋Revo2质量**，未凭估计扣除腕部惯性，不宣称精确替换固定手质量或训练质量等效。
+- 真实可见`atlas robot compose-scaletrack-revo2`已生成[新正式USD](/home/sia_luo/Project/agentic_robotics/assets/robots/scaletrack_g1_revo2/scaletrack_g1_29dof_revo2.usda)，不是从tmp草稿复制。随后独立重开[静态报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scaletrack-compose-native.A1YtTb/structure.json)确认74刚体、51转动关节、104Mesh、10native mimic、1articulation；每脚7个半径0.01m胶囊体，无旧ankle-pitch凸包。完整composition-error枚举不可用，保留null；报告`physics_executed=false`。原生生成日志未见short-read/EPERM/MDL失败，保留已知NVML/NGX/OptiX及donor空visual警告。
+- 生成并重开后才切换[正式任务配置](/home/sia_luo/Project/agentic_robotics/configs/tasks/box_transport.yaml)到`asset_source: scaletrack_revo2`。新USD缺失在AppLauncher前明确失败，绝不退回旧URDF转换。旧build/convert接口与原资产保留，第三方未改。CLI help/status、缺资产失败边界与项目compileall通过；status仅报告本地来源/存在性。
+- 新来源按官方机器人配置采用self-collision=true、retain_accelerations=false、linear/angular damping=0、max linear/angular velocity=1000、max depenetration velocity=1、solver8/4及重力开启。Arena地面材质/场景、root(-1.6,-5,.8)、body nominal q、body/hand gains与物理限位、冻结actor/history、2秒entry、.005×4保持。因此不是仅改变足底的因果对照。
+- 官方`Robot/pelvis`是非刚体容器，真实pelvis/articulation在`Robot/pelvis/pelvis`。contact sensor改为`Robot/pelvis/.*`，相机改挂`Robot/pelvis/torso_link/front_cam`，复用原torso→D435与ROS optical组合变换，不新增动态相机body。TCP继续使用原腕名和Revo2 offsets，cuRobo仍为独立body29模型。静态接线不代替真实传感器、FK和PhysX检查。
+- **新资产真实原场景加载与接线已核实，但跟踪仍失败。** 约定的一次200tick smooth-entry运行在59tick/1.18秒跌倒并停止，[真实报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/recorded-hold-scaletrack-body.qSZ9bF/report.json)为`completed=false`、`startup_entry_completed=false`、`post_entry_control_ticks=0`、`model_requests=0`。最低root高度0.427521m、最大root跟踪误差0.808390m；未完成2秒entry，更未进入稳定hold或搬箱任务。Kit实际exit0，外层据报告正确exit1；不能用59相对旧52tick推断稳定性改善。
+- 运行时实际选择新正式USD，articulation报告51 joints/74 bodies，contact sensor的74个body名称与articulation集合完全一致。唯一articulation在`Robot/pelvis/pelvis`，实读self-collision=true、solver8/4；所有74刚体实读damping0、最大线/角速度1000、depenetration1、retain_accelerations=false。初始named14 FK最大位置误差6.53616e-7m、角误差按当前计算精度为0；这证明初始几何对齐，不证明后续动态跟踪。
+- 新torso挂载相机返回640×480 RGB和depth，307200个depth像素全部有限正值。[首帧](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/recorded-hold-scaletrack-body.qSZ9bF/start_rgb.png)可见红桌/箱子及Revo2双手，[末帧](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/recorded-hold-scaletrack-body.qSZ9bF/final_rgb.png)明显倾斜，两图已实际查看。手部同属该articulation不等于独立mimic动力学测试通过；该独立测试仍按用户要求跳过。
+- 保存了实际29路runtime actuator参数、首帧/末四帧有界actor输入输出。49次body PD调用目标超出位置范围，最大超出1.023911rad（右踝pitch目标-1.896581rad），实测关节最大越界0.000711rad；不把未裁剪PD目标本身判作物理限位失效或跌倒根因。与旧资产一样，估算effort采样早于当前actor输出，不能解释为同条新target的实测扭矩。
+- 运行前后所记录代码/任务配置哈希一致。日志未见short-read/EPERM或PhysX/articulation/mimic Error行；原场景MDL与NVML/OptiX错误仍存在，未做驱动/材质清理。资产替换已实现并在原场景进入真实控制，但稳定跟踪仍未通过，根因未确定。保留新正式资产和失败证据，不回退旧资产、不盲重试、不调gain/clip/插值时长。
+
+### 完整录像请求与启动失败（2026-11-21）
+
+- 用户要求保存从初始站姿、参考切入到终止的完整视频，并继续定位失稳。已在[临时录像包装](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/isaac_recorded_hold_video.py)加入第三人称960×540和机器人640×480同步50Hz编码，计划包含frame0和每个完成tick的RGB；只读取adapter现有5ms子步，最多800样本，不增加物理步进或生产逐tick日志。真实FFmpeg三帧fixture通过，但不是仿真录像证据。
+- **首次录像启动失败，尚无视频。** [此次日志](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/recorded-hold-video.sQJfoj/launch.log)在AppLauncher启动阶段记录12处0/4096字节短读，随后USD扩展/类型加载失败；约12秒发生`UsdContext::getNameSv()`原生崩溃，native exit139、外层exit1。Python栈仍在`SimulationApp._start_app`，未进入场景、诊断相机、编码或控制。实际目录没有MP4、report或capture manifest，不能将其称作59tick跌倒复现或完整视频。
+- 普通权限检查显示`corplink.service`已重新为active/running/MainPID504120，启动时间2026-11-20 22:17:14 CST。与此前停止服务后的干净读取对比，支持文件读取故障与服务状态的关联，但不证明具体拦截策略或是谁恢复了服务。已给用户`sudo systemctl stop corplink.service`及普通状态核查命令，由用户亲自操作；没有代执行sudo、禁用/重启服务、处理残留进程、绕过访问、重装依赖或再次启动仿真。[故障分析](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/recorded-hold-video.sQJfoj/failure_analysis.md)保留具体证据。物理失稳仍未知，需在读取问题解除后采集首接触、root/foot/COM与参考演化；不把NVML或这次启动崩溃解释为跌倒根因。
+
+### 新增手部质量与自碰撞线索（2026-11-21，只读）
+
+- 正式派生USD显式写入Revo2质量每手0.390kg、合计0.780kg；另有10个空tip刚体具备MassAPI和diagonal inertia，但未显式写入mass。不能假定这些tip的PhysX实际质量为零，也不能把0.780kg称为实际全部新增质量。
+- 官方XML的30body质量合计33.341142kg，但尚未逐body核对实际官方组合USD的resolved mass/COM/inertia。以XML身体、nominal body q、零手关节、未写mass的tip按零计，条件估算COM前移3.330mm；这不是当前open-hand姿态的实际PhysX重心，也不是跌倒归因。完整假设与计算见[质量/COM审查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/revo2_mass_com_audit_20261121.md)。
+- 自碰撞开启与未发现手部显式filteredPairs不等于证明初始重叠；现有数据无接触对、穿透深度或首次接触时间。临时录像包装已补充初始化后named-body实际COM/惯性读取，保留原mass读取；仅语法检查通过，尚无实际运行结果。没有改质量、碰撞过滤、控制参数或启动新仿真。
+
+### 服务停止后的完整录像与实际物理证据（2026-11-21）
+
+- 用户确认再次停止Corplink；普通状态核实inactive/dead/MainPID0、退出08:05:49。随后两次定向录像均无short-read/EPERM：第一份机器人RGB有效，但旁观视角被场景几何遮挡；第二次仅改变非物理相机，并在控制前render-only预览选位，初始状态保持不变。[完整可见录像目录](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/recorded-hold-video-visible.odc255yr)保存全身/双脚与同步机器人RGB。
+- 两路各60帧/50fps，PTS精确为0、0.02、…、1.18秒，编码器exit0，无capture errors。全部59控制tick/236物理子步均记录，直到跌倒条件触发；不是终止后继续摔落或完整搬箱成功。第二次记录的全部物理数组与第一次逐值相同，代码/配置hash不变。实际仍59tick/1.18秒跌倒、entry未完成、model_requests0，Kitexit0/外层exit1。原速和0.25x慢放双视角经解码查看后，8文件包已复制到用户Mac下载目录atlas_tracking_video_20261121。
+- **resolved质量现已实测。** 官方30body按名称质量合计33.341141529kg，与XML33.341142kg在float32精度内一致。额外44个Revo2 body合计10.780000006kg，其中34个显式有质量body合计0.780000006kg，而10个空tip均实际为1kg，总质量44.121141536kg（manifest float32求和44.121139526kg）。不再把这些tip质量记为未知/零；也没有凭这个发现认定唯一跌倒原因。
+- 同一初态去除这10个tip的质量贡献仅作离线反事实计算，重心差为世界X+44.8521mm、Y+0.0111mm、Z−10.5194mm；未改仿真质量。首个5ms子步，两侧wrist-pitch/base净法向接触向量分别等大反向、模约7966.844/7946.999N；强烈兼容内部安装区域碰撞，但无counterpart/shape身份，不能称具体碰撞对已证实。初始足底几何gap43.010mm，左/右踝+Z净法向力首次分别0.075/0.100s，root倾斜5°已在0.050s出现。几何gap不等于solver separation，净法向力不含切向摩擦信息。
+- 用户随后要求优先排查MuJoCo/Isaac关节命令顺序，暂不修改质量/碰撞。真实数据自洽检查覆盖59actor/236子步：q/dq名称重排、29→51投影、IsaacLab位置目标buffer和四子步保持均零差；公式重建最大9.48e-8rad。但这是项目内部一致性，不能证明raw checkpoint训练顺序。后续官方训练/导出追踪已定位下面的actor边界错位，不能再把内部零差视为排除顺序问题。
+
+### ScaleBFM actor 关节顺序缺陷与修复（2026-11-21 定位，11-22 修复并完成四组对照）
+
+- 官方训练的q/dq、default pose直接取Isaac原生张量；`JointPositionActionCfg(joint_names=[".*"])`按原生顺序解析，actor输出和raw history保持该顺序。`G1_29DOF_JOINT_NAMES`的MuJoCo/XML深度优先列表只用于动作数据打包，不参与训练观测/动作重排。官方导出保存runtime joint/action names，只有XML FK显式转换顺序；ScaleBridge则按导出名称执行MuJoCo↔actor双向转换。[官方审查报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/official_scalebfm_joint_convention_audit_20261121.md)已撤销初稿把XML顺序当actor顺序的错误推断。
+- 定义外部项目/MuJoCo顺序为P、actor的Isaac原生顺序为I。真实新资产51关节中的body29次序支持I；例如零基索引1在I为`right_hip_pitch_joint`，P却为`left_hip_roll_joint`；索引2在I为`waist_yaw_joint`，P为`left_hip_yaw_joint`。raw checkpoint自身没有关节名metadata，也没有另行启动未修改的官方训练环境读取metadata；证据是官方训练/导出源码与保留官方身体的真实原生次序，而非权重文件自描述。
+- 旧tracker将P的q/dq历史直接送给I语义actor，并用P的default/scale解释I输出，再把结果标为P。最后按名称发给Isaac的缓冲区虽然正确，接收的数值已经具有错误关节含义。raw-action history原本直接保存未重排actor输出，数值已保持I；P输入/P树的FK也原本正确，不能将这两者误报为独立错误。
+- **生产修复已实现。** [控制配置](/home/sia_luo/Project/agentic_robotics/configs/control/scalebfm.yaml#L5-L35)显式列出I并校验29个唯一名称、与P集合相同；[tracker模型边界](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/adapters/scalebfm/tracker.py#L332-L374)将所有历史帧的q-relative/dq列P→I；private default/scale按I构造，raw history仍直接保存raw_I，公开raw/target再I→P。外部state、内部测量缓存、public default/scale、当前FK及reference FK全部保持P，没有将正确的FK改成另一约定。Revo2不进入29D；mode7、named14、权重、历史时间更新和四子步不变，生产没有保留错误顺序开关。
+- **离线核验通过。** 独立literal P/I名单、非对称batch3、多次非零raw-history、错误配置拒绝、FK无历史副作用与逐名称目标检查通过。59条历史实测state/future在同一teacher-forced raw_I历史下执行四组真实CPU actor，A11与无hook生产完全一致，A00对历史GPU raw/target最大差3.33786e-6/1.01328e-6，低于显式2e-4容差。项目compileall、CLI、真实官方M CPU/CUDA actor及200次fixture-state entry集成通过。这些不替代以下真实物理证据；旧误用P作为训练期望的feature-parity历史结果未覆盖。
+
+### 原场景输入/输出 2×2 实际对照（2026-11-22）
+
+用户明确批准四组，各一次、串行A00→A10→A01→A11，最多200tick，跌倒立即终止，无组内reset或重试。[本批数据](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/joint-order-comparison.q737Gdqm)保留每次实际actor输入、raw_I、公开P输出、原生物理子步和双视角录像。四组保持同seed17（派生11400714785074694806）、nominal初态、正式ScaleTrack-body/Revo2、原场景、44.1211395kg质量、碰撞/增益/限位、冻结权重、2秒entry和.005×4；未修10kg tip质量、未裁剪或混合action。
+
+| 组 | actor q/dq输入 | 输出解释 | 实际结果 | entry / post-entry |
+|---|---|---|---|---|
+| A00 | 旧P错误 | 旧错误 | 59tick / 1.18s跌倒 | 未完成 / 0 |
+| A10 | 正确I | 旧错误 | 26tick / 0.52s跌倒 | 未完成 / 0 |
+| A01 | 旧P错误 | 正确I→P | 68tick / 1.36s跌倒 | 未完成 / 0 |
+| A11 | 正确I | 正确I→P | **200tick / 4s，无跌倒，到观测上限** | **完成 / 100tick** |
+
+- A11是首个通过的有界smooth-entry/hold真实跟踪：控制tick最低rootz0.752562m，5ms子步最低0.752538m；全程最大root跟踪误差0.0615642m，最大真实倾角0.155398rad，实测关节超物理范围0。PD目标仍可超位置范围，最大0.235862rad；没有为了通过而裁剪raw/PD目标。最大倾角按身体Z轴相对世界Z轴计算，不能用含yaw的总四元数转角代替。
+- 四组23项启动hash完全相同且退出后未变；初始q/root、质量、名字、seed、执行器、runtime属性和entry配置均实值一致，非空字段校验通过。native shutdown未执行外围finally，完整性报告由独立外部进程在退出后据native manifest的启动hash复核，包含checkpoint重新hash，明确记录provenance而非冒充native写出。每次实际actor q/dq列、I历史时序、P输出、正确/legacy公式及原生按名称下发目标独立数值校验通过。A00全部物理数组与历史可见录像逐值相同。
+- Native四组均exit0，前三组outerexit1忠实记录跌倒，A11outerexit0。无short-read/EPERM/capture错误，双encoder均0；每路分别60/27/69/201帧、50Hz，236/104/272/800物理子步，无额外physicsstep。所有原始及合成视频完整解码，实际画面已检查。A01在末段横向偏移并部分离开固定第三人称镜头，不称全程可见全身；机器人RGB与数值记录仍完整。
+- [录像包](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/joint-order-comparison.q737Gdqm/video_delivery)包含八个原始视频、四组同步原速与0.25x慢放和查看图。短组终止后明确标注FALL/LAST FRAME HELD并保持最后实录帧，不伪造继续物理。此新包已在服务器生成并检查，尚未确认复制到用户Mac；不要与此前已交付的20261121历史包混淆。
+- [最终同步指标报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/joint-order-comparison.q737Gdqm/final_joint_order_analysis_v2.md)及[JSON](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/joint-order-comparison.q737Gdqm/final_joint_order_analysis_v2.json)的all-four与全部校验均通过。比较同一组对的共同时间窗，使用call前同步状态对同call future0（tick0取initial，后续取4*t−1），不将+20ms的post-tick量当同步误差。输出已修正时，加入输入修正（A01→A11，68次共同调用）root RMSE从0.802528降至0.045385m，named14位置RMSE从0.804877降至0.053260m；输入已修正时，加入输出修正（A10→A11，26次）root RMSE从0.266694降至0.045576m。单边修复对另一边仍错误的分支未改善这些共同窗误差。早期v1报告保留其明确标注的post-tick对offset0统计，最终比较采用同步v2，不混用二者。
+- **结论边界：** 在本次固定初态，任一侧保持错误均失败，两侧同时修复通过4秒窗；因此位置/速度输入顺序确实是需要修复的问题，但输出解释也必须同步修正，不能归因为“只改q/dq就够了”。单组n=1、固定执行顺序，不宣称统计显著或所有历史失败的唯一根因。四组model_requests均0，4秒后未继续观察；不是长期稳定、完整搬箱、独立手跟随/mimic动力学或高层模型闭环成功，也不能由此证明10kg质量异常和早期接触线索无影响。
+
+## 2026-11-22 首次正式任务入口与录像中止
+
+- 按修订批准计划，官方任务参考直接接受；runtime按本次CompiledTask生成内存阶段切片，unknown足端标签不阻止注册。新增真正`--debug-only`、独立仿真落架几何结果、fast/slow和模型调度计数。模型proposal与真正手部进入分离；同源切段继承非identity世界锚；同ID的HOLD不rewind；最终观察可由模型选择已有真实NAS hold的内存派生`post_release_wait`，不是冻结退手末帧，也不宣称持物恢复能力。相应短接口检查通过，尚不等于物理全流程通过。
+- 实际从正式`atlas run`入口启动seed17单集，经新鲜TaskCompiler后进入原场景及真实控制录像。[本次输出](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261122-first)保留原始记录。启动前Corplink为inactive/dead/MainPID0；本次代码/config/资产hash在进程退出后保持一致。
+- 实际查看首帧发现第三人称被仓库几何遮挡，因此协调器对自己启动的native子进程发送SIGINT结束这次有缺陷的录像。Kit退出0并跳过Python结束路径，未留下capture manifest、EpisodeResult、实际模型计数或独立几何结果；outer退出1。不能由native0宣称成功，也不能推测具体模型动作或把null当model_requests0。
+- 两路MP4随后由外部进程恢复并**全量解码通过**，各2137帧/50Hz，编码时长42.74s，编码PTS0–42.72s。抽查0/100/600/1200/1800/2136帧：机器人视角一直可见红桌和箱体；第三人称样本均遮挡。没有已验证的完整全身任务视频或搬运成功。末尾可能存在未记录的部分子步，因缺capture manifest不能独立核实native最终状态。详见[恢复报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261122-first/recovery_report.json)。原supervisor的video_verification_successful=true来自空manifest列表，非真正视频校验；恢复报告明确纠正，原文件不改写。
+- 另一个已定位的封装问题：generic entry错误复用静止startup速度上限；官方reach首帧已有left_wrist_roll速度−17.2006339rad/s和wrist角速度24.5742194rad/s。两秒全局Hermite将这个端点速度延伸至整个桥，额外产生约6.768rad腕部位置过冲。因此不能只提高阈值放行，也不重新验收官方源。正在修生成桥接本身、第三人称实际视角及协作取消；本次未启动十集正式组，没有改源动作、冻结actor映射或物理参数。
+
+## 2026-11-23 跨参考桥接与录像收尾修复
+
+- generic桥接不再调用静止startup的全局Hermite；改为两个20ms局部端点quintic与1.96s静止到静止的中段，root使用SO(3)，named14位姿仍由同一个冻结tracker的无状态FK生成。四个单调位置包络端点按名字检查真实物理关节范围；中段关节速度/加速度使用解析极值，FK连杆导数为采样检查。只检查新生成桥接，不重新审查官方源动作，也不裁剪PD/action。
+- 实际official hold→reach构造及ReferenceManager接续检查通过：桥只发frame1..100，末帧精确等于target frame0，再发target frame1，无重复边界帧。旧6.768rad过冲已不再生成；局部腕切线位置跨度0.344013rad，在物理范围内。其解析连续峰值约26.0074rad/s、3388.73rad/s²，明确不受静止startup的2rad/s、8rad/s²限制；这是高速源端点的局部接入构造，**不是动力学跟踪通过**。
+- 官方reach首帧连杆速度来自向前差分；反向FK弦与该字段仍相差约0.627891m/s、4.61385rad/s。保留源端点字段并报告差异，不伪称所有连杆离散C1连续。其他切片可有中心差分，target向前弦差异也仅报告，不加官方动作准入门槛。
+- startup函数和两秒参数保持；修改前后各200次真实CPU actor／假物理状态检查输出逐字一致。compileall、六项dispatcher假检查、命名物理范围复制/排序/手排除和composition注入检查通过；这些均非新的Isaac证据。
+- tmp录像器使用历史可见preview0的eye/target及960×540、18mm/36mm相机，平移跟随机器人；新任务实际视野仍需检查。新增cancel-file→同一Event→真实EpisodeResult返回→编码/manifest收尾，假生命周期检查通过。回调绑定各自episode、锁内冻结结果，八个迟到并发回调检查通过；移除逐帧元数据列表，保留计数和首末。空/缺manifest、缺流或capture错误不能报视频验证成功。上一轮遮挡视频和恢复报告不改写。
+- 当时尚未取得第二次任务结果；后续实际运行见下节。十集正式组仍未执行，不改为独立站立验证。
+
+## 2026-11-23 第二次完整debug、录像交付与模型封装阻塞
+
+- [第二次正式debug](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261123-second)使用seed17、derived11400714785074694806，新鲜TaskCompiler后进入原场景。native退出0、outer退出1，实际15000控制tick/300秒后以`control tick limit reached (15000)`结束，始终OBSERVE。2980次worker job提交全部报错，不等于2980次网络请求；动作激活/拒绝均0，fast更新/replay与slow提出/暂存/激活均0。独立几何评估完成且false。没有报告新的跌倒，但也没有进入任务参考桥接或搬箱；不能将意外空等改称新的独立hold验证。
+- 双路完整15001帧/50Hz，PTS0–300秒，时长300.020秒，全部解码通过。没有capture errors、额外physics step或代码/config输入hash变化。本次自然收尾，没有发送SIGINT或触发cancel-file。实际检查8个采样时点：第三人称可见机器人头脚、桌箱，没有上一轮墙体遮挡；机器人视角末尾箱体出画。并非逐帧语义可见性检查。[5文件视频包](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261123-second/video_delivery)含两原片、原速并排版、验证JSON和说明，已实际复制到用户Mac Downloads中的atlas_full_task_debug_20261123_second。
+- 历史worker具体错误未保存，不能断言2980次都同因。使用真实正式目录与本轮phase、fixture状态/RGB重建后，明确复现VlmAgent自设32,000字符上限在客户端调用前拒绝：context追加帧元数据前28608字符，其中catalog23220；client_calls=0、progress=[]。原错误随后被ticklimit覆盖。现在显式规划元数据不再传任意导入注释/路径/数组，但保留所有目录条目；它是GT/内部信息隔离，不是迁就字符预算。新增`last_model_error`进入EpisodeResult，不可重试配置/输入错误明确终止，不再反复提交同一不可能成功的job。
+
+## 2026-11-23 删除全部模型用量限制
+
+- 用户明确纠正：直接删除32,000字符以及其余所有模型用量上限，而不是压缩输入或提高数值。现已从VlmAgent、ModelClient、Responses、在线dispatcher/handler/runtime、离线公开API/CLI、DemoReader和SAM3路径删除字符/token/媒体帧字节/轮次/请求时长限额。删除`--compile-timeout`及旧budget参数，不用大数或infinity替代。模型/感知worker提交`timeout=None`，urllib明确`timeout=None`，请求不含`max_output_tokens`，响应JSON/SSE无总字节上限。
+- 原生续接以opaque弱引用handle按会话生命周期保留，不再按32条淘汰，也不向公共输出泄露reasoning。DemoReader不再限制源帧数/时长、图像尺寸、单读帧数或probe/decode时长；模型工具显式选择正整数`count`，仅受源区间实际帧数限制。所有任务短语、实体/参考ID、动作理由、SAM3 query文本的任意长度限制已删。SAM3摘要返回全部检测、使用全部有效深度像素，不做12实例/2048点截断。
+- 保留来源授权/schema、真实观测新鲜度、箱体支撑→释放规则、物理动作范围、并发背压、内存replay/显示摘要，以及非模型的确定性FK/IK进程IPC防护。按采样时刻保留所有仍新鲜的在线帧，不再固定16帧。单次网络失败上抛，不加入无限自动重试。第三方模型/服务自身容量不被修改。显式取消/应用关闭仍可终止阻塞worker，不能声称urllib阻塞读可在同线程立即取消。
+- [定向本地检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/model_usage_removal_check.json)全部通过：42,000字符context/tool result、140累计图像块/62,072,920字节、7次响应；JSON/SSE各8.1MB内容；40轮原生continuation及会话释放后缓存0。真实spawn假客户端用完整正式目录+40,000额外字符/24帧完成review→planner；fatal透传/终止/错误保存、过期证据拒绝通过。离线spawn读取真实官方视频，24初始帧+6次各20帧=144帧，经假模型生成有效七阶段；运行中阻塞客户端的父进程取消通过。SAM3几何fixture70实例×3072有效点和4000字符query通过。初次脚本自身误用session.episode而非episode_id导致fixture失败，修正后上述检查全部通过；没有为此修改生产逻辑。
+- 项目compileall、CLI help/status通过，status只报告本地presence，不是任务ready。用精确配置服务/模型执行新生产`atlas demo compile`，**exit0、stderr为空，返回有效七阶段**：[真实结果](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/no-usage-cap-compile.nqoNll/compiled.json)。本次边界为reach0–2.2、contact2.2–4.58、lift4.58–5.38、carry5.38–10.84、place10.84–20.8、release20.8–21.58、retreat21.58–22.7秒，均源自官方测量参考。它证明修改后的生产编译路径可用，不是在线相机任务决策、SAM3实测或新Isaac物理结果。去限修复完成时尚未启动新Isaac；随后第三次实际全流程结果见下节，十集main仍未运行。
+
+## 2026-11-23 第三次完整debug：真实模型已响应，任务仍未推进
+
+- 用户要求再次执行完整流程，按同一正式入口及临时双路录像包装器启动[第三次debug](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261123-third)。启动前普通检查Corplink为inactive/dead/MainPID0，没有旧Isaac运行；运行中没有编辑代码/config/资产/依赖。新鲜TaskCompiler后进入原场景，seed17、derived11400714785074694806，冻结actor正确映射、两秒startup及原物理参数不变。
+- [实际结果](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261123-third/debug/capture_manifest.json#L2812)为15000控制tick/300秒，native0、outer1，success=false、final OBSERVE，原因`control tick limit reached (15000)`。单个pickup attempt失败；独立几何评估完成且false。fast model/actor更新、replay、slow提出/暂存/激活均0，没有任务动作激活或世界保持retry，不是新的跌倒报告或成功的搬运测试。十集正式组未启动。
+- 本次计数为39次worker提交、1次model error、37次action rejection、0次activation。与第二次全部本地报错不同，实际保存的有界事件包含OutcomeReviewer/OnlinePlanner的真实request IDs、complete响应和经schema验证的proposal；后段模型反复选择observe，说明箱子不可见、clearance未知。有效proposal不等于已通过父进程实时验证或动作执行，39也不等于网络API调用总数。
+- `last_model_error`保存为`RuntimeError: model client failed: ResponsesClientError`，没有HTTP状态或传输原因，不能推定鉴权/限流/断网。最近32条公共事件不是完整job历史，不能把未保存的全部拒绝原因补写为已观测事实。后续只读分析需明确代码路径推断与实际记录的边界。
+- 原片两路各15001帧/50Hz，PTS0..300秒，容器时长300.020秒，均已完整解码且stderr空；capture errors=[]、额外physics steps=0、输入hash前后相同。自然到达tick上限收尾，未发送SIGINT或触发CANCEL。首尾图片均实际查看：第三人称头脚、桌子与箱子可见；机器人末帧只见桌边/场景，目标箱已出画。随后完整原速并排版也已全解码通过，三个视频逐帧PTS均严格等于index/50、最大网格误差0。实际抽查0/100/1500/4500/7500/11000/14999/15000帧：第三人称头脚/桌箱都在画面中，机器人220秒样本仍有极小边缘箱体残片，240秒及末段无可辨认箱体；早期箱子明确可见。这是抽查，不是逐帧视野保证。[5文件包](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261123-third/video_delivery)已实际复制到用户Mac Downloads中的atlas_full_task_debug_20261123_third。打包脚本首次抽帧因FFmpeg4.4无`-fps_mode`而失败，编码/全解码/PTS此前均已通过；仅改临时抽帧为`-vsync 0`后成功，无重跑Isaac或覆盖原片。
+- [只读分析](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261123-third/failure_analysis.md)确认父进程在串行review/planner均返回后，以当前仿真时间按2秒证据时效重验提交时快照。近期快照前进约6.5–7秒，与返回后过期高度一致，但每次交付时刻/拒绝文本没有保存，不能断言37次均已实证为过期。另一个独立问题是当前observe没有改变视角/建立实测clearance的操作，后段模型反复observe即使被接受也不保证改善信息。这里关于“活体快照刷新/临近执行确认”的原建议已被用户随后明确要求覆盖：取消年龄及本地语义动作门控，不增加二次确认。后续实现见下节；仍不暂停物理、不冻结帧补录像、不改时间戳/用量配额/关节映射/质量/碰撞/gain，尚未再次启动任务。
+
+## 2026-11-23 按用户要求取消模型动作准入门控
+
+- 用户已批准执行该修复，明确接受旧动作并取消本地门控。parser删除年龄参数；dispatcher从接纳、排队、commit到activation不再重审年龄/本地语义；单帧可规划、五tick采集和两秒滚动缓存保留，提交来源不随缓存淘汰失效。没有提高阈值、改时间戳、增加确认请求或恢复模型用量限额。
+- reviewer/refiner/scorer的普通调用/格式失败只记辅助错误，planner继续；父进程先验证decision，再按原job上下文独立处理review/revision，最后执行动作。真实媒体授权、来源/context/schema错误及显式取消保留。worker关闭事件已传到handler及VlmAgent，阻塞客户端仍用进程退出兜底。
+- 删除抓握/支持/释放/完成谓词前置、25 HOLD tick、stage/hand配对、同reference阶段限制和参考support/successor/safe-stop资格；导航仅提供事实、不替模型choose。CLOSE/RELEASE可带合法平滑TCP偏移。retry删除次数配额、不要求hold，保留世界/当前手命令/history；已开始entry先连续完成再切换attempt。旧固定TaskExecutor未接入生产，也未顺带重写。既有明确terminal hold仍是参考连续执行行为，不是必须补齐的资格；无后继而耗尽仍失败。
+- 结果区分`actions_accepted / actions_activated / actions_rejected`、辅助错误及最后分类错误；`model_declared_finish`和兼容`success`仅表示模型宣告，独立仿真评估另列。新fixture确认模型finish=true与独立geometry=false可同时如实保留。
+- **最终定向检查通过：** [汇总报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/action_admission_final_check.json)；[parser/worker报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/model_result_admission_check.json)使用真实seq35–38各21帧ID/原时间与合成unknown标签（不是恢复的历史语义），覆盖旧来源、单帧、辅助失败、伪造输入拒绝、spawn关闭信号和阻塞退出。[调度检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/dispatcher_action_admission_check.py)十组通过，包含超过10秒的来源到实际激活、实际参考source推进后重建桥接、背压、observe非运动、0 HOLD tick、带offset释放/退手、12次retry、entry中retry、同包revision与真实执行错误。[runtime检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/runtime_action_admission_check.py)通过。[参考检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/action-admission-reference-check/report.json)核对真实目录、unknown支撑/无图、官方reach→contact连续性、等待SE(2)不变和17项stage枚举。
+- 现有worker watchdog与启动entry/命名布局诊断复跑通过，后者运行200次真实冻结CPU actor，但状态/物理均为fixture；不是200tick新Isaac证据。自有代码compileall、CLI help/run help/status/catalog通过，CLI无`--max-attempts`。status只报presence；当前诊断shell未导出API变量，且第二阶段GVHMR/SMPL-X资源仍缺，不冒充完整ready。
+- 对改动前snapshot逐文件比较：actor/P-I映射、Isaac/手部适配器、learning、机器人/场景配置、startup/通用插值构建器、TCP编辑器、离线编译器及Responses transport均未变。差异空白检查通过。**上述定向修复检查未调用真实API、未启动Isaac/CUDA、未修改源轨迹或等待yaw。** 用户随后要求实际运行，第四次原场景debug与完整双路录像结果见下一节；完整任务仍未成功，不增设独立长hold/手验证前置。
+
+## 2026-11-23 第四次完整debug：模型动作已激活，reach中跌倒
+
+- 用户明确要求“运行原场景全流程并录制完整视频”。[本次输出](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261123-fourth/recording)沿正式`atlas run --debug-only`，seed17、派生11400714785074694806、最多15000tick；真实新鲜编译成功，七阶段reach切片为0–2.3秒。启动前Corplink inactive/dead/MainPID0，无旧Isaac；DISPLAY=:1、EULA和配置服务沿用授权。只运行一集，没有扩为main；控制、P/I映射、冻结ScaleBFM、原场景、物理和等待yaw均未改，监测输入hash前后相同。
+- **实际失败结果：815tick / 16.30秒，reason=fall、final BIMANUAL_REACH，native0/outer1。** [EpisodeResult](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261123-fourth/recording/debug/capture_manifest.json#L769-L825)中accepted1、activated1、rejected0，model_errors0、auxiliary_errors0，最后错误均null。模型宣告完成=false，独立geometry评估完成且false。单个pickup attempt因fall失败，没有搬运/放置/释放/退手成功。
+- 真实planner明确选择`execute/reach/preshape`，引用frame91/96/101的原始1.82/1.92/2.02秒。保存状态在tick636报告跨参考entry，tick736报告官方reach/preshape，tick815跌倒；约12.72/14.72/16.30秒是录像定位，不是精确5ms子步边界。状态每五loop采样，不能推算确切reach零帧或用来源至激活差值充当API时延。可以确认旧来源没有阻止实际执行，通用entry实际交接到了任务参考，失败不再是本次零激活/证据过期拒绝。
+- worker提交2次，不等于API调用数。第一job的reviewer/planner均有真实完成响应；第二job的reviewer已开始但终止前没有完成记录。快学习增量model_updates8、actor_updates4、replay64、snapshot_version2；adopted_actor_version0。训练计数在dispatch后读取，不能证明所有更新在跌倒前发生；新快照没有被执行侧采用，冻结ScaleBFM未训练。slow提出/暂存/激活均0、retry0，不把后台训练当成改善效果或完整机制通过。
+- 双路原片及原速并排版各816帧/50fps，PTS0..16.30秒、容器16.32秒；三者全解码exit0、stderr空，每帧PTS=index/50、最大误差0。capture errors空、额外physics step0，没有CANCEL/SIGINT。首尾PNG及12个时刻已实际查看：第三人称样本包含机器人/桌/箱和最终翻倒，机器人早期箱子明确可见、末帧已翻转。是抽样视野，不是逐帧接触保证；没有裁剪模型等待/失败，也未冻结末帧补满300秒。[五文件录像包](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261123-fourth/video_delivery)已复制到Mac Downloads中的atlas_full_task_debug_20261123_fourth，三个Mac视频SHA-256全部匹配；[交付凭据](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261123-fourth/delivery_receipt.json)。
+- [结果分析](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/full-task-debug-20261123-fourth/failure_analysis.md)区分真实事件与缺失诊断。日志没有short-read/EPERM/Traceback或PhysX/articulation/mimic Error匹配；已知NVML、NGX/OptiX、场景MDL仍存在，不是已证实跌倒原因。本次没有保存完整参考/actor输入/PD目标/接触数值序列，不能仅从翻倒画面指定根因。运行后只做录像后处理与文档记录，没有新物理启动或生产修补。后续针对当前reach失稳定位，不恢复门控、不回滚正确映射、不盲调物理或增设独立hold前置。
+
+## 剩余工程工作
+
+用户已批准实验计划并授权 EULA 接受，准备工作正在执行，不需要重复批准同一计划。
+
+1. 旧正式机器人USD、原任务场景、51 joints/82 bodies及实测RGB-D已经生产launcher检查通过；新官方身体＋Revo2正式USD也已生成、静态重开并切换配置，其74刚体静态计数不与旧82 bodies运行证据混用。不再把“生成正式USD”或“场景从未初始化”列为当前阻塞。直接推进参考与闭环控制，不再为启动性能单独重启检查；保留已观察到的长启动时间。原始材质闭包问题仅在出现具体执行/感知影响时处理，不猜测慢因，不把材质日志清零、15项空visual或NVML告警恢复为前置条件。
+2. 离线去限接线及一次真实生产CLI编译已完成，详见上文七阶段结果；不是待修预算或API连通问题。后续保留无默认总时长/累计媒体/工具轮数限制、来源与输出校验、可取消能力；不代填阶段、不把unknown改为成功、不更换服务/模型、不另建协议桥。
+3. 七段正式阶段参考已落地并覆盖全部1135帧，配置基础catalog有一个初始等待hold。2026-11-22用户明确接受官方HumanoidArena数据为可用参考，取消足端support、低运动/循环筛查和完整stop/exit图重新验收前置。正式runtime已新增按本次真实CompiledTask和正式全源映射构建内存阶段catalog的接线，保留unknown，不伪造contact；配置基础catalog与runtime任务catalog应区分。继续修本项目调度/过渡/等待封装，不以源动作资格审查拖延实际任务。Dex3原始手指/二值动作不直接驱动Revo2；官方参考可用不等于当前箱体抓握/支持/释放已确认，仍由模型依据实际观测判断。
+4. 将已取得的原场景同帧RGB-D真正接入可选几何/SAM3工具与模型事件链。历史3tick目标拒绝、32/35/52tick旧资产跌倒和59tick新资产跌倒均保留，不改写成成功。2026-11-22已完成actor关节顺序生产修复及四组实际对照，A11首次通过200tick/4s（2sentry＋100tick hold），其他三组仍跌倒；短程身体跟踪阻塞取得实际突破，不再记为“从未完成entry/200tick”。但长时和不同动作链的稳定性尚未验证，model_requests仍0；用户随后明确要求保持正确映射，现有验证足以转入ATLAS全流程，不把延长hold/独立底座或手跟随测试作为前置。下一步沿正式入口验证真实参考链、模型/RGB-D、fast/slow与世界保持retry，针对具体端到端阻塞修通，不盲调质量/碰撞/gain或重复错误顺序组。不把有界hold通过称为独立手跟随/抓握/完整ATLAS成功。
+5. 完整运行一个独立调试episode，再用新application/learner和初始CompiledTask运行十个连续episode，记录实际fast/slow、世界保持retry、支持→释放→退手→稳定观察结果。没有触发的机制、独立物理结果未评估和失败均分别报告。没有真机部署授权。

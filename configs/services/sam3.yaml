@@ -1,0 +1,5 @@
+checkpoint: third_party/sam3/pretrained_models/sam3.pt
+device: cuda
+confidence: 0.5
+max_depth_m: 6.0
+queue_capacity: 2

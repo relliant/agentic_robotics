@@ -1,0 +1,79 @@
+schema_version: 1
+sim_only: true
+hardware_calibrated: false
+channel_order: [thumb_flex, thumb_opposition, index, middle, ring, pinky]
+
+hands:
+  left:
+    mount:
+      parent_link: left_wrist_yaw_link
+      child_link: left_base_link
+      xyz_m: [0.0415, 0.003, 0.0]
+      rpy_rad: [-1.57079633, 0.0, -1.57079633]
+    tcp:
+      parent_link: left_base_link
+      xyz_m: [0.0, 0.0, 0.09]
+      quat_wxyz: [1.0, 0.0, 0.0, 0.0]
+    independent_joint_by_channel:
+      thumb_flex: left_thumb_proximal_joint
+      thumb_opposition: left_thumb_metacarpal_joint
+      index: left_index_proximal_joint
+      middle: left_middle_proximal_joint
+      ring: left_ring_proximal_joint
+      pinky: left_pinky_proximal_joint
+    joint_limits_rad:
+      left_thumb_proximal_joint: [0.0, 1.04720]
+      left_thumb_metacarpal_joint: [0.0, 1.55334]
+      left_index_proximal_joint: [0.0, 1.41]
+      left_middle_proximal_joint: [0.0, 1.41]
+      left_ring_proximal_joint: [0.0, 1.41]
+      left_pinky_proximal_joint: [0.0, 1.41]
+  right:
+    mount:
+      parent_link: right_wrist_yaw_link
+      child_link: right_base_link
+      xyz_m: [0.0415, -0.003, 0.0]
+      rpy_rad: [1.57079633, 0.0, 1.57079633]
+    tcp:
+      parent_link: right_base_link
+      xyz_m: [0.0, 0.0, 0.09]
+      quat_wxyz: [1.0, 0.0, 0.0, 0.0]
+    independent_joint_by_channel:
+      thumb_flex: right_thumb_proximal_joint
+      thumb_opposition: right_thumb_metacarpal_joint
+      index: right_index_proximal_joint
+      middle: right_middle_proximal_joint
+      ring: right_ring_proximal_joint
+      pinky: right_pinky_proximal_joint
+    joint_limits_rad:
+      right_thumb_proximal_joint: [0.0, 1.04720]
+      right_thumb_metacarpal_joint: [0.0, 1.55334]
+      right_index_proximal_joint: [0.0, 1.41]
+      right_middle_proximal_joint: [0.0, 1.41]
+      right_ring_proximal_joint: [0.0, 1.41]
+      right_pinky_proximal_joint: [0.0, 1.41]
+
+mimic:
+  thumb_distal_joint: {parent: thumb_proximal_joint, multiplier: 1.0945, offset: 0.0}
+  index_distal_joint: {parent: index_proximal_joint, multiplier: 1.131, offset: 0.0}
+  middle_distal_joint: {parent: middle_proximal_joint, multiplier: 1.267, offset: 0.0}
+  ring_distal_joint: {parent: ring_proximal_joint, multiplier: 1.252, offset: 0.0}
+  pinky_distal_joint: {parent: pinky_proximal_joint, multiplier: 1.271, offset: 0.0}
+
+# Geometry-derived simulation poses only. They are not BrainCo hardware commands.
+sim_only_poses:
+  open: {thumb_flex: 0.05, thumb_opposition: 0.10, index: 0.02, middle: 0.02, ring: 0.02, pinky: 0.02}
+  preshape: {thumb_flex: 0.25, thumb_opposition: 0.60, index: 0.28, middle: 0.30, ring: 0.32, pinky: 0.34}
+  close: {thumb_flex: 0.72, thumb_opposition: 0.82, index: 0.68, middle: 0.72, ring: 0.76, pinky: 0.78}
+  carry: {thumb_flex: 0.78, thumb_opposition: 0.84, index: 0.74, middle: 0.78, ring: 0.80, pinky: 0.82}
+stage_duration_s:
+  open: 0.35
+  preshape: 0.45
+  close: 0.50
+  carry: 0.30
+  release: 0.65
+
+actuator:
+  joint_name_patterns: [left_.*_(proximal|metacarpal)_joint, right_.*_(proximal|metacarpal)_joint]
+  stiffness: 20.0
+  damping: 0.5

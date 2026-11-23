@@ -1,0 +1,39 @@
+[project]
+name = "atlas-gvhmr-tool"
+version = "0.1.0"
+description = "Isolated offline GVHMR video recovery wrapper"
+requires-python = ">=3.10,<3.11"
+dependencies = [
+  "gvhmr", "torch==2.3.0+cu121", "torchvision==0.18.0+cu121", "numpy==1.23.5",
+  "timm==0.9.12", "lightning==2.3.0", "hydra-core==1.3.2", "hydra-zen",
+  "hydra-colorlog", "rich", "matplotlib<3.9", "setuptools>=68,<81",
+  "tensorboardX", "opencv-python<4.12", "ffmpeg-python", "scikit-image",
+  "termcolor", "einops", "imageio==2.34.1", "av==13.0.0", "joblib",
+  "pytorch3d", "trimesh", "chumpy", "smplx", "wis3d", "pycolmap",
+  "ultralytics==8.2.42", "cython-bbox", "lapx",
+]
+
+[tool.uv]
+package = false
+required-version = ">=0.12"
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+
+[tool.uv.sources]
+gvhmr = { path = "../../third_party/GVHMR", editable = true }
+torch = { index = "pytorch-cu121" }
+torchvision = { index = "pytorch-cu121" }
+pytorch3d = { url = "https://dl.fbaipublicfiles.com/pytorch3d/packaging/wheels/py310_cu121_pyt230/pytorch3d-0.7.6-cp310-cp310-linux_x86_64.whl" }
+
+[[tool.uv.index]]
+name = "pytorch-cu121"
+url = "https://download.pytorch.org/whl/cu121"
+explicit = true
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true
+
+[tool.uv.extra-build-dependencies]
+chumpy = ["pip", "numpy==1.23.5", "setuptools<81"]
+cython-bbox = ["cython", "numpy==1.23.5"]

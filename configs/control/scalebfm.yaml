@@ -1,0 +1,76 @@
+# Official M PyTorch checkpoint from WeishuaiZeng/ScaleBFM.
+checkpoint: third_party/ScaleBFM/pretrained_models/checkpoint/humanoid_transformer_m/model_22200.pt
+model_source: third_party/ScaleBFM/ScaleTrack/source/my_rsl_rl/my_rsl_rl/networks/humanoid_transformer.py
+robot_xml: third_party/ScaleBFM/ScaleTrack/source/scaletrack/scaletrack/assets/robots/g1_29dof/g1_29dof.xml
+# Official ScaleTrack native Isaac actor order; not XML/control order or embedded checkpoint metadata.
+checkpoint_joint_names:
+  - left_hip_pitch_joint
+  - right_hip_pitch_joint
+  - waist_yaw_joint
+  - left_hip_roll_joint
+  - right_hip_roll_joint
+  - waist_roll_joint
+  - left_hip_yaw_joint
+  - right_hip_yaw_joint
+  - waist_pitch_joint
+  - left_knee_joint
+  - right_knee_joint
+  - left_shoulder_pitch_joint
+  - right_shoulder_pitch_joint
+  - left_ankle_pitch_joint
+  - right_ankle_pitch_joint
+  - left_shoulder_roll_joint
+  - right_shoulder_roll_joint
+  - left_ankle_roll_joint
+  - right_ankle_roll_joint
+  - left_shoulder_yaw_joint
+  - right_shoulder_yaw_joint
+  - left_elbow_joint
+  - right_elbow_joint
+  - left_wrist_roll_joint
+  - right_wrist_roll_joint
+  - left_wrist_pitch_joint
+  - right_wrist_pitch_joint
+  - left_wrist_yaw_joint
+  - right_wrist_yaw_joint
+mode: 7
+history_size: 3
+future_offsets: [0, 1, 2, 3, 4, 5]
+selected_body_names:
+  - pelvis
+  - left_hip_roll_link
+  - left_knee_link
+  - left_ankle_roll_link
+  - right_hip_roll_link
+  - right_knee_link
+  - right_ankle_roll_link
+  - torso_link
+  - left_shoulder_roll_link
+  - left_elbow_link
+  - left_wrist_yaw_link
+  - right_shoulder_roll_link
+  - right_elbow_link
+  - right_wrist_yaw_link
+# Rows are mode indices, columns follow selected_body_names. Mode 7 is WholeBody-14.
+mode_vectors:
+  - [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] # Pelvis-1
+  - [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1] # UMI-2
+  - [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1] # VR-3
+  - [0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1] # UMI-4
+  - [1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1] # VR-5
+  - [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1] # UpperBody-6
+  - [1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1] # UpperBody-Mobile-7
+  - [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1] # WholeBody-14
+mode_feature_dims: [3, 3, 6, 6]
+mode_mapping_with_time: true
+architecture:
+  prop_obs_dim: 64
+  task_obs_dim: 267
+  action_dim: 29
+  output_dim: 29
+  embedding_dim: 256
+  num_heads: 4
+  ff_dim: 256
+  num_layers: 4
+  reduced_task_dim: null
+  task_embedder_hidden_dims: []

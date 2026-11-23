@@ -1,0 +1,46 @@
+"""Dependency-light structural ports for core orchestration.
+
+The composition root owns concrete adapters.  Core code only emits requests and
+accepts observations; these protocols neither step physics nor perform I/O.
+"""
+from __future__ import annotations
+
+from typing import Any, Mapping, Protocol, Sequence, runtime_checkable
+
+
+@runtime_checkable
+class GroundingPort(Protocol):
+    def request_grounding(self, entity: str, phrase: str, *, spec_version: int) -> None: ...
+
+
+@runtime_checkable
+class NavigationPort(Protocol):
+    def request_navigation(self, objective: str, *, carry: bool) -> None: ...
+
+
+@runtime_checkable
+class ReferencePort(Protocol):
+    def request_reference(self, stage: str, *, preserve_offset: bool = True) -> None: ...
+
+
+@runtime_checkable
+class HandPort(Protocol):
+    def request_hand_stage(self, stage: str) -> None: ...
+
+
+@runtime_checkable
+class ObservationPort(Protocol):
+    def request_observation(self, reason: str, entities: Sequence[str]) -> None: ...
+
+
+@runtime_checkable
+class ModelClient(Protocol):
+    """Provider-neutral client implemented by the application adapter."""
+
+    def complete(
+        self,
+        messages: Sequence[Mapping[str, Any]],
+        tools: Sequence[Mapping[str, Any]],
+        *,
+        cancel: Any | None = None,
+    ) -> Any: ...

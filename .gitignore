@@ -1,0 +1,16 @@
+.venv/
+**/.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.env
+.env.*
+tmp/
+models/
+assets/vendor/
+assets/robots/g1_revo2/
+data/demos/
+data/source_motions/
+data/human_motion/
+data/reference_motions/
+third_party/*/pretrained_models/

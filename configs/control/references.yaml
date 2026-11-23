@@ -1,0 +1,42 @@
+reference_hz: 50
+future_frames: 6
+quaternion_convention: wxyz
+world_frame: right_handed_z_up
+
+# Direct paths relative to project root: motion_id: data/reference_motions/STEM.
+# Initial waiting reference only; navigation/manipulation/carry skills remain to
+# be connected. This recorded finite cut has kinematic, not force-contact, foot
+# annotations. Source root drift is retained; catalog loading is not task success.
+motions:
+  nas_standing_hold_A351_3p52_4p08: data/reference_motions/nas_standing_hold_A351_3p52_4p08
+hold_ids: [nas_standing_hold_A351_3p52_4p08]
+initial_hold_id: nas_standing_hold_A351_3p52_4p08
+
+# Episode-start reference interpolation, not PD target blending or a contact claim.
+# Reset feet are not established as planted; this excursion bound is startup-only
+# and does not relax the recorded support joins or authorize gait/carry blends.
+startup_entry:
+  duration_s: 2.0
+  max_joint_speed_rad_s: 2.0
+  max_joint_acceleration_rad_s2: 8.0
+  max_body_speed_m_s: 0.5
+  max_body_acceleration_m_s2: 2.0
+  max_body_angular_speed_rad_s: 3.0
+  max_foot_excursion_m: 0.15
+  fk_position_tolerance_m: 0.0001
+  fk_orientation_tolerance_rad: 0.001
+
+execution_constraints:
+  # Physical/numerical execution constraints only. Catalog stage/support/graph
+  # annotations are descriptive and do not qualify a model-selected reference.
+  max_tcp_edit_m: 0.12
+  preserve_wrist_orientation: true
+  prohibit_arbitrary_foot_blending: true
+  exhausted_reference_errors: true
+
+import:
+  soma_columns: 36
+  soma_layout: [root_x, root_y, root_z, quat_x, quat_y, quat_z, quat_w, joint_q29]
+  require_source_fps: true
+  require_source_joint_names: true
+  require_injected_fk: true
