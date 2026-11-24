@@ -1,0 +1,55 @@
+schema_version: 2
+id: Atlas-Move-Open-Door-G129-Revo2-v0
+source_task_id: Isaac-Move-Open-Door-G129-Dex3-Wholebody
+dataset_alias: arena_twist2_1776652048295961
+instruction: Turn the door handle, open the door, and pass through the doorway.
+revision: 1
+root_plugin: atlas_harness.adapters.isaac_arena.tasks.open_door:create_task_plugin
+legacy_box: false
+arena_asset_root: third_party/HumanoidArena/isaaclab_twist2_g1/assets
+required_assets:
+  room: objects/small_warehouse/small_warehouse_opendoor/small_warehouse_digital_twin_opendoor.usd
+  door: objects/small_warehouse/small_warehouse_opendoor/interaction_obj/door001/model_door001_vali.usd
+robot:
+  body_config: configs/robots/g1_body.yaml
+  hand_config: configs/robots/revo2.yaml
+  asset_source: scaletrack_revo2
+  usd: assets/robots/scaletrack_g1_revo2/scaletrack_g1_29dof_revo2_physical_links.usda
+  initial_position_m: [-1.6, .2, .8]
+  initial_quaternion_wxyz: [0.7071067811865476, 0., 0., 0.7071067811865476]
+physics: {dt_s: .001, substeps_per_control_tick: 20, control_dt_s: .02, static_friction: 1., dynamic_friction: 1., friction_combine_mode: max, restitution_combine_mode: max, bounce_threshold_velocity: .01, friction_correlation_distance: .00625}
+scene:
+  profile: live_inference_asset_base
+  source_profile: opendoor_twist2
+  door_initial_position_m: [-1.614, 2.314, .002]
+  door_initial_quaternion_wxyz: [1., 0., 0., 0.]
+plugin_config:
+  latch:
+    handle_unlock_angle_deg: -20.
+    leaf_lock: {drive_type: force, stiffness: 100000., damping: 50000., max_force: 1000000., joint_friction: 10000.}
+randomization: {}
+camera: {link: pelvis/torso_link, prim_name: front_cam, offset: {xyz_m: [.0576235, -.01753, .42987], quat_wxyz: [.2557071857487173, -.6592524821011074, .6592524821011074, -.2557071857487173]}, width: 640, height: 480, data_types: [rgb, distance_to_image_plane], update_period_s: .02, convention: ros, focal_length: 7.6, horizontal_aperture: 20.}
+internal_physical_success: {leaf_open_angle_deg: 60., frame_half_width_m: .55, passing_forward_clearance_m: .55, minimum_root_height_m: .45, minimum_up_axis_z: .60, outward_observation_exposes_object_ground_truth: false}
+semantics:
+  entities: {door: the door, handle: the door handle, doorway: the passage beyond the door}
+  completion_phrase: the handle has been turned, the door is open, and the robot has passed through the doorway
+  objectives: [Approach the door, operate its physical handle, open it, pass through, and verify the result from observations.]
+  predicates:
+    handle_operated: {description: The identified handle has been operated., entities: [handle]}
+    door_open: {description: The identified door is open., entities: [door]}
+    doorway_passed: {description: The robot has passed through the identified doorway., entities: [doorway]}
+  outcomes: {done: {required: [handle_operated, door_open, doorway_passed], min_frames: 2, min_span_s: .02}}
+  revision_fields: [entities, completion_phrase, predicate_params]
+  predicate_params: {}
+execution:
+  initial_stage: OBSERVE
+  initial_hand_stages: {left: open, right: open}
+  default_attempt_kind: open_door
+  learning_attempt_kinds: [open_door]
+  completion_outcome: done
+  profiles: {tracking: {adaptation: false}, manipulate: {adaptation: true}}
+capabilities: {body_dof: 29, tcp_sides: [left, right], hand_modes: {left: [open, preshape, close, carry, release], right: [open, preshape, close, carry, release]}}
+inputs:
+  demo_manifest: data/demos/humanoidarena/arena_open_door_twist2_1776652048295961.json
+  reference_config: configs/control/references.yaml
+  source_references: {arena_twist2_1776652048295961_measured: data/reference_motions/arena_twist2_1776652048295961_measured}

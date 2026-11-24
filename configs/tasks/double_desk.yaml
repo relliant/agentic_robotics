@@ -1,0 +1,46 @@
+schema_version: 2
+id: Atlas-Move-PickPlace-DoubleDesk-G129-Revo2-v0
+source_task_id: Isaac-Move-PickPlace-DoubleDesk-G129-Dex3-Wholedoby
+revision: 1
+legacy_box: false
+instruction: Move the hammer from the desk into the basket.
+arena_asset_root: third_party/HumanoidArena/isaaclab_twist2_g1/assets
+required_assets:
+  room: objects/small_warehouse/small_warehouse_doubledesk/small_doubledesk.usd
+  hammer: objects/small_warehouse/small_warehouse_doubledesk/interaction_obj/hammer/hammer.usd
+  basket: objects/small_warehouse/SM_Crate_A14_Gray_01/SM_Crate_A14_Gray_01_physics.usd
+robot:
+  body_config: configs/robots/g1_body.yaml
+  hand_config: configs/robots/revo2.yaml
+  asset_source: scaletrack_revo2
+  usd: assets/robots/scaletrack_g1_revo2/scaletrack_g1_29dof_revo2_physical_links.usda
+  initial_position_m: [-3.7, -2.2, 0.8]
+physics: {dt_s: 0.001, substeps_per_control_tick: 20, control_dt_s: 0.02, static_friction: 1.0, dynamic_friction: 1.0, friction_combine_mode: max, restitution_combine_mode: max, bounce_threshold_velocity: 0.01, friction_correlation_distance: 0.00625}
+scene:
+  room_scale: [100.0, 100.0, 100.0]
+  hammer_mass_kg: 0.35
+  hammer_initial_position_m: [-3.137042543141045, -3.0097883381183254, 1.0106319452873727]
+  hammer_initial_quaternion_wxyz: [0.7139050960540771, 0.0, 0.0, -0.7002424597740173]
+  basket_initial_position_m: [-2.8, -0.1, 0.745]
+  basket_initial_quaternion_wxyz: [1.0, 0.0, 0.0, 0.0]
+  basket_scale: [0.01, 0.01, 0.01]
+randomization:
+  hammer: {x: [-3.24, -3.02], y: [-3.10, -2.90], z: 1.0106319}
+  basket: {x: [-3.82, -3.58], y: [-3.34, -3.06], z: 0.80, yaw_rad: [-0.785398, 0.785398]}
+camera: {link: pelvis/torso_link, prim_name: front_cam, offset: {xyz_m: [0.0576235, 0.01753, 0.42987], quat_wxyz: [0.2557071857487173, -0.6592524821011074, 0.6592524821011074, -0.2557071857487173]}, width: 640, height: 480, data_types: [rgb, distance_to_image_plane], update_period_s: 0.02, convention: ros, focal_length: 7.6, horizontal_aperture: 20.0}
+internal_physical_success: {outward_observation_exposes_object_ground_truth: false}
+root_plugin: atlas_harness.adapters.isaac_arena.tasks.double_desk:create_task_plugin
+semantics:
+  entities: {hammer: the hammer on the desk, basket: the destination basket}
+  completion_phrase: The hammer is inside the basket after release and retreat.
+  objectives: [Move the hammer into the basket and verify placement from observations.]
+  predicates: {hammer_grasped: {description: The hammer follows the hands, entities: [hammer]}, hammer_in_basket: {description: The hammer is inside the basket, entities: [hammer, basket]}, hands_retreated: {description: The hands have retreated, entities: [hammer]}}
+  outcomes: {done: {required: [hammer_in_basket, hands_retreated], min_frames: 2, min_span_s: 0.02}}
+  predicate_params: {}
+  revision_fields: [entities, completion_phrase, predicate_params]
+execution: {initial_stage: OBSERVE, initial_hand_stages: {left: open, right: open}, default_attempt_kind: pickup, learning_attempt_kinds: [pickup], attempt_outcomes: {pickup: done}, completion_outcome: done, profiles: {tracking: {adaptation: false}, reach: {adaptation: true}}, phase_profiles: {reach: reach}}
+capabilities: {body_dof: 29, tcp_sides: [left, right], hand_modes: {left: [open, preshape, close, release], right: [open, preshape, close, release]}}
+inputs:
+  demo_manifest: data/demos/humanoidarena/arena_double_desk_twist2_1776266674455679.json
+  reference_config: configs/control/references.yaml
+  source_references: {arena_twist2_1776266674455679_measured: data/reference_motions/arena_twist2_1776266674455679_measured}

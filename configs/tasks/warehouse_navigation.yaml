@@ -1,0 +1,62 @@
+schema_version: 2
+id: Atlas-Move-SmallWarehouse-VisionNavigation-G129-Revo2-v0
+source_task_id: Isaac-Move-SmallWarehouse-VisionNavigation-G129-Dex3-Wholebody
+dataset_alias: arena_twist2_1776435375070891
+instruction: Navigate through the warehouse obstacles until both feet are in the marked destination area while remaining upright.
+revision: 1
+root_plugin: atlas_harness.adapters.isaac_arena.tasks.warehouse_navigation:create_task_plugin
+legacy_box: false
+arena_asset_root: third_party/HumanoidArena/isaaclab_twist2_g1/assets
+required_assets:
+  room: objects/small_warehouse/small_warehouse_vision_navigation/small_warehouse_digital_twin_vision_validation.usd
+  target_sign: objects/small_warehouse/small_warehouse_vision_navigation/interaction_obj/wetfloorsign.usd
+  obstacle_01: objects/small_warehouse/small_warehouse_vision_navigation/interaction_obj/obstacle_01.usd
+  obstacle_02: objects/small_warehouse/small_warehouse_vision_navigation/interaction_obj/obstacle_02.usd
+robot:
+  body_config: configs/robots/g1_body.yaml
+  hand_config: configs/robots/revo2.yaml
+  asset_source: scaletrack_revo2
+  usd: assets/robots/scaletrack_g1_revo2/scaletrack_g1_29dof_revo2_physical_links.usda
+  initial_position_m: [-1.9, -5.2, .8]
+  initial_quaternion_wxyz: [0.7071067811865476, 0., 0., 0.7071067811865476]
+physics: {dt_s: .001, substeps_per_control_tick: 20, control_dt_s: .02, static_friction: 1., dynamic_friction: 1., friction_combine_mode: max, restitution_combine_mode: max, bounce_threshold_velocity: .01, friction_correlation_distance: .00625}
+scene:
+  profile: live_inference_validation
+  source_profile: small_warehouse_vision_navigation_twist2
+  room_scale: [100., 100., 100.]
+  target_scale: [.01, .01, .01]
+  target_initial_position_m: [-2., -.25, 0.]
+  obstacle_01_scale: [1., 1., 1.]
+  obstacle_02_scale: [1., 1., 1.]
+randomization:
+  target_sign: {x: [-3., -1.5], y: [-.12, .8], z: [0., 0.], yaw_rad: [-.3, .3]}
+  obstacles:
+    obstacle_01_a: {initial_position_m: [-1.25, -4.05, .16], x: [-.5, -.4], y: [-2.5, -1.2], z: [.16, .16], yaw_rad: [-.785398, .785398]}
+    obstacle_01_b: {initial_position_m: [-2.45, -2.75, .56], x: [-2.2, -1.7], y: [-2.5, -1.2], z: [.56, .56], yaw_rad: [-.785398, .785398]}
+    obstacle_01_c: {initial_position_m: [-1.65, -2.15, 1.06], x: [-4.6, -4.5], y: [-2.5, -1.2], z: [1.06, 1.06], yaw_rad: [-.785398, .785398]}
+    obstacle_02_a: {initial_position_m: [-.95, -3.15, 1.56], x: [-1.8, -.7], y: [-2.5, -1.2], z: [1.56, 1.56], yaw_rad: [-.785398, .785398]}
+    obstacle_02_b: {initial_position_m: [-2.85, -1.85, 1.3], x: [-5.2, -4.], y: [-2.5, -1.2], z: [1.3, 1.3], yaw_rad: [-.785398, .785398]}
+    obstacle_02_c: {initial_position_m: [-3.25, -3.45, 1.8], x: [-3.1, -2.], y: [-2.5, -1.2], z: [1.8, 1.8], yaw_rad: [-.785398, .785398]}
+camera: {link: pelvis/torso_link, prim_name: front_cam, offset: {xyz_m: [.0576235, -.01753, .42987], quat_wxyz: [.2557071857487173, -.6592524821011074, .6592524821011074, -.2557071857487173]}, width: 640, height: 480, data_types: [rgb, distance_to_image_plane], update_period_s: .02, convention: ros, focal_length: 7.6, horizontal_aperture: 20.}
+internal_physical_success: {minimum_root_height_m: .45, outward_observation_exposes_object_ground_truth: false}
+semantics:
+  entities: {destination: the marked destination area, obstacles: the warehouse obstacles}
+  completion_phrase: both feet are in the marked destination area and the robot remains upright
+  objectives: [Navigate through the warehouse and verify arrival from observations.]
+  predicates:
+    destination_reached: {description: Both feet are in the identified destination area., entities: [destination]}
+    robot_upright: {description: The robot remains upright., entities: []}
+  outcomes: {done: {required: [destination_reached, robot_upright], min_frames: 2, min_span_s: .02}}
+  revision_fields: [entities, completion_phrase, predicate_params]
+  predicate_params: {}
+execution:
+  initial_stage: OBSERVE
+  initial_hand_stages: {left: open, right: open}
+  default_attempt_kind: navigate
+  completion_outcome: done
+  profiles: {tracking: {adaptation: false}}
+capabilities: {body_dof: 29, tcp_sides: [left, right], hand_modes: {left: [open, preshape, close, carry, release], right: [open, preshape, close, carry, release]}}
+inputs:
+  demo_manifest: null
+  reference_config: configs/control/references.yaml
+  source_references: {arena_twist2_1776435375070891_measured: data/reference_motions/arena_twist2_1776435375070891_measured}

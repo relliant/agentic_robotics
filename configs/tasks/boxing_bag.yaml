@@ -1,0 +1,41 @@
+schema_version: 2
+id: Atlas-Move-BoxingBag-G129-Revo2-v0
+source_task_id: Isaac-Move-Boxing-Bag-G129-Dex3-Wholebody
+revision: 1
+legacy_box: false
+instruction: Approach and strike the boxing target.
+arena_asset_root: third_party/HumanoidArena/isaaclab_twist2_g1/assets
+required_assets:
+  room: objects/small_warehouse/small_warehouse_boxing/boxing_scene.usd
+  boxing_target: objects/small_warehouse/small_warehouse_boxing/interaction_obj/boxing_target.usd
+robot:
+  body_config: configs/robots/g1_body.yaml
+  hand_config: configs/robots/revo2.yaml
+  asset_source: scaletrack_revo2
+  usd: assets/robots/scaletrack_g1_revo2/scaletrack_g1_29dof_revo2_physical_links.usda
+  initial_position_m: [-1.6, -2.0, 0.8]
+  initial_quaternion_wxyz: [0.70711, 0.0, 0.0, -0.70711]
+physics: {dt_s: 0.001, substeps_per_control_tick: 20, control_dt_s: 0.02, static_friction: 1.0, dynamic_friction: 1.0, friction_combine_mode: max, restitution_combine_mode: max, bounce_threshold_velocity: 0.01, friction_correlation_distance: 0.00625}
+scene: {}
+randomization:
+  boxing_target:
+    cylinders:
+      - {center: [-0.97, -3.7, 0.8], radius: 0.15, height_range: [0.75, 0.85], azimuth_range: [-3.141592653589793, 3.141592653589793], yaw_range: [0.0, 0.0]}
+      - {center: [-3.0, -3.7, 0.8], radius: 0.15, height_range: [0.75, 0.85], azimuth_range: [-3.141592653589793, 3.141592653589793], yaw_range: [0.0, 0.0]}
+camera: {link: pelvis/torso_link, prim_name: front_cam, offset: {xyz_m: [0.0576235, 0.01753, 0.42987], quat_wxyz: [0.2557071857487173, -0.6592524821011074, 0.6592524821011074, -0.2557071857487173]}, width: 640, height: 480, data_types: [rgb, distance_to_image_plane], update_period_s: 0.02, convention: ros, focal_length: 7.6, horizontal_aperture: 20.0}
+internal_physical_success: {hand_proxy_radius_m: 0.08, outward_observation_exposes_object_ground_truth: false}
+root_plugin: atlas_harness.adapters.isaac_arena.tasks.boxing_bag:create_task_plugin
+semantics:
+  entities: {boxing_target: the freestanding boxing target}
+  completion_phrase: A robot hand reaches the boxing target.
+  objectives: [Approach and strike the boxing target, then observe the result.]
+  predicates: {target_reached: {description: A hand reaches the boxing target, entities: [boxing_target]}}
+  outcomes: {done: {required: [target_reached], min_frames: 2, min_span_s: 0.02}}
+  predicate_params: {}
+  revision_fields: [entities, completion_phrase, predicate_params]
+execution: {initial_stage: OBSERVE, initial_hand_stages: {left: open, right: open}, default_attempt_kind: reach, learning_attempt_kinds: [reach], attempt_outcomes: {reach: done}, completion_outcome: done, profiles: {tracking: {adaptation: false}, reach: {adaptation: true}}, phase_profiles: {reach: reach}}
+capabilities: {body_dof: 29, tcp_sides: [left, right], hand_modes: {left: [open, preshape, close], right: [open, preshape, close]}}
+inputs:
+  demo_manifest: data/demos/humanoidarena/arena_boxing_twist2_1777011443470446.json
+  reference_config: configs/control/references.yaml
+  source_references: {arena_twist2_1777011443470446_measured: data/reference_motions/arena_twist2_1777011443470446_measured}

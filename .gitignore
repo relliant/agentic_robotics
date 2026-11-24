@@ -14,3 +14,4 @@ data/source_motions/
 data/human_motion/
 data/reference_motions/
 third_party/*/pretrained_models/
+/third_party/
