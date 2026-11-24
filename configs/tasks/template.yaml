@@ -1,0 +1,63 @@
+# AUTHORING TEMPLATE ONLY: missing real source/catalog/scene/plugin; not executable.
+# Copy this file and fill every REPLACE placeholder. Do not present it as a physical task.
+schema_version: 2
+id: REPLACE_WITH_UNIQUE_TASK_ID
+revision: 1
+instruction: Orient the marked object using the left hand while keeping the right hand open.
+legacy_box: false
+root_plugin: your_task_module:create_task_plugin
+
+capabilities:
+  body_dof: 29
+  tcp_sides: [left, right]
+  hand_modes:
+    left: [open, preshape, close, release]
+    right: [open]
+
+semantics:
+  entities:
+    target: the marked object
+  completion_phrase: The marked object has the requested orientation after the hand releases it.
+  objectives:
+    - Observe the target, perform the requested motion, and verify the result from observations.
+  predicates:
+    requested_orientation:
+      description: The identified object has the requested orientation.
+      entities: [target]
+    released:
+      description: The left hand has released the identified object.
+      entities: [target]
+  outcomes:
+    done:
+      required: [requested_orientation, released]
+      min_frames: 2
+      min_span_s: 0.02
+  predicate_params: {}
+  revision_fields: [entities, completion_phrase, predicate_params]
+
+execution:
+  initial_stage: OBSERVE_TARGET
+  initial_hand_stages: {left: open, right: open}
+  default_attempt_kind: orient
+  completion_outcome: done
+  profiles:
+    tracking: {adaptation: false}
+  # Optional adaptation profiles and learning_attempt_kinds must both be explicit.
+  # Labels are descriptive, not a hard-coded stage sequence.
+
+inputs:
+  demo_manifest: null  # Reference-only still uses TaskCompiler/model planning.
+  reference_config: configs/control/REPLACE_WITH_TASK_CATALOG.yaml
+  source_references:
+    REPLACE_WITH_ACTUAL_SOURCE_ID: data/reference_motions/REPLACE_WITH_ACTUAL_SOURCE_STEM
+
+# Everything below is simulator-private, not sent as model/learner context.
+robot:
+  body_config: configs/robots/g1_body.yaml
+  hand_config: configs/robots/revo2.yaml
+  asset_source: scaletrack_revo2
+  usd: assets/robots/scaletrack_g1_revo2/scaletrack_g1_29dof_revo2.usda
+  initial_position_m: [-1.6, -5.0, 0.8]
+required_assets:
+  scene: assets/REPLACE_WITH_REAL_TASK_SCENE.usd
+plugin_config: {}
