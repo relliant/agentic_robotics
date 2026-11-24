@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 from typing import Any, Mapping
@@ -170,8 +171,16 @@ def load_task_package(path: str | Path, *, project_root: str | Path,
                           "source_references": {key: str(value) for key, value in sources.items()},
                           "reference_config": str(catalog)}
     robot = dict(raw.get("robot", {}))
-    if set(robot) - {"body_config", "hand_config", "asset_source", "usd", "urdf", "initial_position_m"}:
+    if set(robot) - {"body_config", "hand_config", "asset_source", "usd", "urdf", "initial_position_m",
+                     "initial_quaternion_wxyz"}:
         raise ValueError("unsupported robot configuration field")
+    if "initial_quaternion_wxyz" in robot:
+        quaternion = robot["initial_quaternion_wxyz"]
+        if (not isinstance(quaternion, (list, tuple)) or len(quaternion) != 4
+                or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+                       for v in quaternion)
+                or not math.isclose(math.hypot(*quaternion), 1.0, rel_tol=0, abs_tol=1e-5)):
+            raise ValueError("robot.initial_quaternion_wxyz must be a finite unit wxyz quaternion")
     for name in ("body_config", "hand_config", "usd"):
         if not isinstance(robot.get(name), str) or not robot[name].strip():
             raise ValueError(f"robot requires an explicit {name} path")

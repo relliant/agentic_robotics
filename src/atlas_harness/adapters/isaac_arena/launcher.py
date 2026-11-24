@@ -176,6 +176,7 @@ def launch_isaac_arena(
             body_joint_names=robot["body"]["joint_names"],
             episode_randomizer=randomize,
             task_evaluator=plugin.evaluate,
+            after_control_tick=getattr(plugin, "after_control_tick", None),
             physics_dt_s=plugin.physics_dt_s,
             substeps_per_control_tick=plugin.substeps_per_control_tick,
             is_running=simulation_app.is_running,

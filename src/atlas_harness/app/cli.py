@@ -159,6 +159,16 @@ def _motion_import_retarget(a: argparse.Namespace) -> None:
 
 def _motion_import_arena(a: argparse.Namespace) -> None:
     import importlib
+    if len(a.paths) == 2:
+        npz, output = a.paths
+        video = a.video
+    elif len(a.paths) == 3 and a.video is None:
+        # Backward-compatible NPZ VIDEO OUTPUT invocation.
+        npz, video, output = a.paths
+    else:
+        raise ValueError("import-arena accepts NPZ OUTPUT with optional --video, or legacy NPZ VIDEO OUTPUT")
+    if video is None and (a.manifest_output is not None or a.expected_video_sha256 is not None):
+        raise ValueError("manifest output and video SHA-256 require a paired video")
     if str(PROJECT_ROOT) not in sys.path:
         sys.path.insert(0, str(PROJECT_ROOT))
     from atlas_harness.storage.motions import save_reference_motion
@@ -170,11 +180,18 @@ def _motion_import_arena(a: argparse.Namespace) -> None:
     fk = getattr(importlib.import_module(module_name), attribute)
     names = tuple(line.strip() for line in a.body_names.read_text(encoding="utf-8").splitlines() if line.strip())
     motion = import_arena_twist2(
-        a.npz, video_path=a.video, revision=a.revision, motion_id=a.motion_id,
-        demo_id=a.demo_id, body_names=names, fk=fk, support_phase=a.support_phase,
+        npz, revision=a.revision, motion_id=a.motion_id, expected_task=a.expected_task,
+        repository=a.repository, repository_url=a.repository_url, source_artifact_path=a.source_artifact_path,
+        video_path=video, demo_id=a.demo_id, body_names=names, fk=fk, support_phase=a.support_phase,
         expected_sha256=a.expected_sha256, expected_video_sha256=a.expected_video_sha256,
     )
-    save_reference_motion(motion, a.output)
+    save_reference_motion(motion, output)
+    if video is not None and a.manifest_output is not None:
+        from atlas_harness.storage.demos import save_demo_bundle
+        save_demo_bundle(a.manifest_output, demo_id=a.demo_id, video=video,
+                         source=(f"{a.repository_url}@{a.revision.lower()}; artifact {a.source_artifact_path}; "
+                                 f"NPZ SHA-256 {motion.metadata['source_sha256']}"),
+                         license="CC-BY-NC-4.0", project_root=PROJECT_ROOT)
 
 
 def _demo_inspect(a: argparse.Namespace) -> None:
@@ -401,9 +418,17 @@ def build_parser() -> argparse.ArgumentParser:
     mr.add_argument("--motion-id", required=True); mr.add_argument("--body-names", required=True, type=Path)
     mr.add_argument("--fk", required=True, help="module:function FK callable"); mr.add_argument("--support-phase", required=True)
     mr.add_argument("--demo-id", help="bind this recovered source to its authorized demo ID"); mr.set_defaults(func=_motion_import_retarget)
-    ma = motion.add_parser("import-arena", help="compile official raw TWIST2 measured robot motion with paired video; excludes object GT")
-    ma.add_argument("npz", type=Path); ma.add_argument("video", type=Path); ma.add_argument("output", type=Path)
-    ma.add_argument("--motion-id", required=True); ma.add_argument("--demo-id", required=True)
+    ma = motion.add_parser("import-arena", help="compile official raw TWIST2 measured robot motion; paired video is optional")
+    ma.add_argument("paths", type=Path, nargs="+", metavar="PATH", help="NPZ OUTPUT, or legacy NPZ VIDEO OUTPUT")
+    ma.add_argument("--video", type=Path, help="optional paired official front MP4")
+    ma.add_argument("--demo-id", help="required only with --video")
+    ma.add_argument("--manifest-output", type=Path, help="write atlas-demo-v1 only when --video is present")
+    ma.add_argument("--motion-id", required=True)
+    ma.add_argument("--expected-task", default="Isaac-Move-PickPlace-Box-G129-Dex3-Wholedoby",
+                    help="exact task scalar expected inside the NPZ; defaults to legacy Box task")
+    ma.add_argument("--repository", default="WilliamWang16/HumanoidArena_raw")
+    ma.add_argument("--repository-url", default="https://huggingface.co/datasets/WilliamWang16/HumanoidArena_raw")
+    ma.add_argument("--source-artifact-path", help="repository-relative official NPZ artifact path")
     ma.add_argument("--revision", required=True, help="immutable official dataset commit")
     ma.add_argument("--expected-sha256"); ma.add_argument("--expected-video-sha256")
     ma.add_argument("--body-names", required=True, type=Path)

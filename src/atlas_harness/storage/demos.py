@@ -20,6 +20,25 @@ class DemoBundle:
     timeline_offset_s: float = 0.
 
 
+def save_demo_bundle(manifest: str | Path, *, demo_id: str, video: str | Path, source: str,
+                     license: str, project_root: str | Path) -> None:
+    """Write one explicit official-recording manifest after caller verifies its PTS."""
+    root = Path(project_root).resolve()
+    path = Path(manifest)
+    path = (root / path).resolve() if not path.is_absolute() else path.resolve()
+    path.relative_to(root)
+    video_path = Path(video).resolve()
+    video_path.relative_to(root)
+    if path.exists():
+        raise FileExistsError(path)
+    if not demo_id.strip() or not source.strip() or not license.strip() or not video_path.is_file():
+        raise ValueError("manifest requires an existing video and nonempty provenance fields")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"format": "atlas-demo-v1", "demo_id": demo_id,
+        "video": str(video_path.relative_to(root)), "media_kind": "official_robot_recording",
+        "source": source, "license": license, "timeline_offset_s": 0.0}, indent=2) + "\n", encoding="utf-8")
+
+
 def load_demo_bundle(manifest: str | Path, *, project_root: str | Path) -> DemoBundle:
     root = Path(project_root).resolve()
     path = Path(manifest)

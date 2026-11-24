@@ -2,7 +2,9 @@
 
 The launcher imports a configured plugin only after ``AppLauncher`` has started.
 Plugins own scene construction, post-spawn adjustment, episode randomization, and
-private simulator evaluation; they never advance physics.
+private simulator evaluation; they never advance physics. An optional
+``after_control_tick(scene)`` callback updates task-local interactions after each
+completed control tick, before rendering and observation.
 """
 
 from __future__ import annotations
@@ -51,4 +53,7 @@ def load_task_plugin(entrypoint: str, task: Mapping[str, Any], robot: Mapping[st
     missing = [name for name in required if not hasattr(plugin, name)]
     if missing:
         raise TypeError(f"task plugin {entrypoint} is missing protocol members: {missing}")
+    callback = getattr(plugin, "after_control_tick", None)
+    if callback is not None and not callable(callback):
+        raise TypeError(f"task plugin {entrypoint} after_control_tick must be callable")
     return plugin  # type: ignore[return-value]

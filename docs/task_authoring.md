@@ -23,6 +23,7 @@ inspect 不导入场景插件、不加载模型或 CUDA、不联网。输出 tas
 set -a
 source .env
 set +a
+export API_REASONING_EFFORT=xhigh API_REASONING_SUMMARY=auto
 .venv/bin/atlas task compile --task-config "$TASK" \
   --model-trace-output tmp/my_task_model_trace
 ```
@@ -38,6 +39,22 @@ OMNI_KIT_ACCEPT_EULA=Y DISPLAY=:1 .venv/bin/atlas run \
 ```
 
 `--debug-only` 只跑单个 debug，不附带 main 组。默认非 headless，启动后显示原生面板。`atlas run` 本身不自动录机器人视频；完整视频由现有 recorder wrapper 负责，公开事件的归档／离线渲染见[过程回看指南](/home/sia_luo/Project/agentic_robotics/docs/model_process_video.md)。旧封存录像缺失的模型文字不能事后补造。
+
+### 官方七任务配置
+
+| 配置 | 任务目标／场景 |
+|---|---|
+| [box_transport.yaml](/home/sia_luo/Project/agentic_robotics/configs/tasks/box_transport.yaml) | 原仓库箱子搬运、货架支撑、释放、退手及稳定观察；原包保留 |
+| [double_desk.yaml](/home/sia_luo/Project/agentic_robotics/configs/tasks/double_desk.yaml) | 双桌场景中的锤子入筐，不是另一个箱子任务 |
+| [boxing_bag.yaml](/home/sia_luo/Project/agentic_robotics/configs/tasks/boxing_bag.yaml) | 当前官方静态 BoxingTarget 场景，不使用旧悬挂沙袋变体 |
+| [warehouse_navigation.yaml](/home/sia_luo/Project/agentic_robotics/configs/tasks/warehouse_navigation.yaml) | live validation 仓库、目标标志和六个障碍物 |
+| [open_door.yaml](/home/sia_luo/Project/agentic_robotics/configs/tasks/open_door.yaml) | live inference 物理门、门把手／门闩和通过门口 |
+| [sit_sofa.yaml](/home/sia_luo/Project/agentic_robotics/configs/tasks/sit_sofa.yaml) | 原沙发场景与箱形障碍，坐到实际座面 |
+| [football_single.yaml](/home/sia_luo/Project/agentic_robotics/configs/tasks/football_single.yaml) | 单球门踢球，使用实际数值源作 reference-only 编译 |
+
+新增六包复用当前 Revo2 physical-links 资产、原身体控制及初始等待 catalog。它们不是六套新的 ScaleBFM 输入适配，也不是六条开环播放脚本。模型仍根据所选任务和真实参考规划动作；腿部任务未扩展为脚部快速残差学习。各包的准备／离线验证状态见[实现状态](/home/sia_luo/Project/agentic_robotics/docs/implementation_status.md)，**本轮不包含新任务原生运行或成功率结论**。
+
+记录时的场景版本与当前 live profile 分开保存；版本不同不构成拒绝参考的门槛，但不能偷偷切回 replay 场景或关闭门闩以改变任务。官方数据的许可证与场景资产的许可证分别核对，数据可下载不代表所有资产授权已验证。
 
 ## 2. 新建任务
 
@@ -106,6 +123,9 @@ CLI 的可选 positional manifest、`--reference ID=PATH`、`--reference-config 
 - `post_spawn()`：场景后处理，不推进 physics。
 - `randomize_episode(scene, *, seed)`：仅在 episode 开始随机化／reset。
 - `evaluate(scene)`：内部 GT 的独立评价，仅输出评价结果，不把 GT 带进 observation/model/learner。
+- 可选 `after_control_tick(scene)`：每个完整控制 tick 的二十次子步后、render／RGB-D／观测前调用一次。用于门闩等任务局部物理交互；不能推进 physics 或写机器人动作。未提供时保留旧行为，非 callable 配置报错。异常作为控制故障传播；部分子步失败不会调用。episode reset 仍通过 `randomize_episode`，attempt 重试不能重置门闩或世界。
+
+`robot.initial_quaternion_wxyz` 可选，必须是有限、近单位（范数误差 ≤1e-5）的四维 wxyz 数值；新任务构造 helper 归一化后用于初始世界朝向。缺省不会向配置写入默认值或改变旧 digest。它不改变身体默认关节角或执行中姿态。
 
 场景必须提供共享 adapter 所需的 robot 与 RGB-D camera 接口。插件不能调用另一套 `env.step` 或额外 simulation.step。IsaacArenaAdapter 始终是唯一 stepper。按插件需求配置 `required_assets` 与私有 `plugin_config`；插件应验证所有支持字段，未知字段报错，不静默忽略。
 

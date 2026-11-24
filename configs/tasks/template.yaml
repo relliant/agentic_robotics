@@ -56,8 +56,10 @@ robot:
   body_config: configs/robots/g1_body.yaml
   hand_config: configs/robots/revo2.yaml
   asset_source: scaletrack_revo2
-  usd: assets/robots/scaletrack_g1_revo2/scaletrack_g1_29dof_revo2.usda
+  usd: assets/robots/scaletrack_g1_revo2/scaletrack_g1_29dof_revo2_physical_links.usda
   initial_position_m: [-1.6, -5.0, 0.8]
+  # Optional world orientation; absent means identity, not a digest-injected default.
+  # initial_quaternion_wxyz: [1.0, 0.0, 0.0, 0.0]
 required_assets:
   scene: assets/REPLACE_WITH_REAL_TASK_SCENE.usd
 plugin_config: {}

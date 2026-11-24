@@ -53,6 +53,7 @@ class IsaacArenaAdapter:
         body_joint_names: Sequence[str] = (),
         episode_randomizer=None,
         task_evaluator=None,
+        after_control_tick=None,
         physics_dt_s: float = PHYSICS_DT,
         substeps_per_control_tick: int = SUBSTEPS,
         is_running=None,
@@ -62,6 +63,9 @@ class IsaacArenaAdapter:
         self.scene = scene
         self._episode_randomizer = episode_randomizer
         self._task_evaluator = task_evaluator
+        if after_control_tick is not None and not callable(after_control_tick):
+            raise TypeError("after_control_tick must be callable when provided")
+        self._after_control_tick = after_control_tick
         self._physics_dt_s = float(physics_dt_s)
         self._substeps_per_control_tick = int(substeps_per_control_tick)
         if self._physics_dt_s != self.PHYSICS_DT or self._substeps_per_control_tick != self.SUBSTEPS:
@@ -113,6 +117,8 @@ class IsaacArenaAdapter:
             self.sim.step(render=False)
             self.scene.update(self._physics_dt_s)
             self._sim_time += self._physics_dt_s
+        if self._after_control_tick is not None:
+            self._after_control_tick(self.scene)
         self.sim.render()
         # Camera buffers and their pose are lazily refreshed together after rendering.
         self.camera.update(0.0, force_recompute=True)
