@@ -44,6 +44,8 @@ class EpisodeResult:
     last_auxiliary_error: str | None = None
     last_action_error: str | None = None
     model_declared_finish: bool = False
+    task_id: str = ""
+    definition_digest: str = ""
 
     def __iter__(self):
         """Preserve legacy ``success, reason = run_episode(...)`` unpacking."""
@@ -139,7 +141,8 @@ def _model_handler_factory(*, client_factory, client_options, roles, media_scope
 def compose_model_dispatcher(tracking, compiled, *, initial_hold_id: str, client_factory,
                              client_options: dict, agent_config_dir: Path, media_scopes=(),
                              config: DispatcherConfig | None = None,
-                             sam3_factory=None, demo_reader_factory=None, session=None) -> ModelDispatcher:
+                             sam3_factory=None, demo_reader_factory=None, session=None,
+                             model_trace_output=None, trace_event=None) -> ModelDispatcher:
     if "robot_rgb" not in media_scopes:
         raise PermissionError("configure the user's API and robot_rgb scope before starting its worker")
     roles = {role: read_config(agent_config_dir / f"{role}.yaml") for role in
@@ -149,10 +152,10 @@ def compose_model_dispatcher(tracking, compiled, *, initial_hold_id: str, client
         "client_factory": client_factory, "client_options": dict(client_options), "roles": roles,
         "media_scopes": tuple(media_scopes), "sam3_factory": sam3_factory,
         "demo_reader_factory": demo_reader_factory,
-    }, capacity=1)
+    }, capacity=1, trace_output=model_trace_output)
     try:
         return ModelDispatcher(tracking, compiled, worker, initial_hold_id=initial_hold_id, config=config,
-                               session=session)
+                               session=session, trace_event=trace_event)
     except Exception:
         worker.close()
         raise
@@ -165,9 +168,10 @@ class AtlasApplication:
     learner/replay and bounded session survive across episodes. No automatic
     retries, model requests, world reset or physics occur on construction.
     """
-    def __init__(self, tracking, *, initial_hold_id: str, agent_config_dir: Path):
+    def __init__(self, tracking, *, initial_hold_id: str, agent_config_dir: Path, definition=None):
         from atlas_harness.core.session import SessionState
         self.tracking = tracking
+        self.definition = definition
         self.initial_hold_id = initial_hold_id
         self.agent_config_dir = Path(agent_config_dir)
         self.session = SessionState()
@@ -188,26 +192,54 @@ class AtlasApplication:
                     max_ticks: int, media_scopes=(), config: DispatcherConfig | None = None,
                     sam3_factory=None, demo_reader_factory=None, cancel=None, realtime: bool = True,
                     seed: int | None = None, progress: ProgressCallback | None = None,
-                    panel=None, physics_evaluator=None) -> EpisodeResult:
+                    panel=None, physics_evaluator=None, model_trace_output=None) -> EpisodeResult:
         if not self._started or self._closed or self._dispatcher is not None:
             raise RuntimeError("episodes require an open, idle application lifetime")
         if type(max_ticks) is not int or max_ticks < 1:
             raise ValueError("max_ticks must be a positive integer")
-        # An unactivated caller candidate cannot overwrite the incumbent revision.
-        # The first supplied task becomes active only when this episode is started.
+        identity = (compiled.definition.task_id, compiled.definition.definition_digest)
+        if self.definition is None:
+            self.definition = compiled.definition
+        if identity != (self.definition.task_id, self.definition.definition_digest):
+            raise ValueError("close and rebuild the application before switching tasks")
+        # Reuse revisions only after confirming the caller selected this same task.
         if self.latest_compiled is not None:
             compiled = self.latest_compiled
-        dispatcher = compose_model_dispatcher(
-            self.tracking, compiled, initial_hold_id=self.initial_hold_id,
-            client_factory=client_factory, client_options=client_options,
-            agent_config_dir=self.agent_config_dir, media_scopes=media_scopes, config=config,
-            sam3_factory=sam3_factory, demo_reader_factory=demo_reader_factory, session=self.session,
-        )
-        self._dispatcher = dispatcher
-        before = _fast_metrics(self.tracking.worker)
+        trace = None
+        if model_trace_output is not None:
+            from uuid import uuid4
+            from .model_trace import AsyncPublicTraceWriter, TraceIdentity
+            producer = f"parent-{uuid4().hex}"
+            trace = AsyncPublicTraceWriter(Path(model_trace_output) / f"{producer}.jsonl",
+                                           TraceIdentity(*identity), producer)
+
+        prior_episode = self.session.episode_id
+
+        def trace_event(kind, public):
+            if trace is None:
+                return
+            from .model_trace import TraceIdentity
+            started = self.session.episode_id != prior_episode
+            event_identity = (TraceIdentity(*identity, self.session.episode_id,
+                                            self.session.attempt_id, self.session.active_spec_version)
+                              if started else TraceIdentity(*identity, prior_episode + 1, 0,
+                                                             compiled.task_spec.version))
+            trace.emit(kind, public=public, sim_tick=self.tracking.tick_index if started else None,
+                       identity=event_identity)
+
+        complete = False
         try:
+            dispatcher = compose_model_dispatcher(
+                self.tracking, compiled, initial_hold_id=self.initial_hold_id,
+                client_factory=client_factory, client_options=client_options,
+                agent_config_dir=self.agent_config_dir, media_scopes=media_scopes, config=config,
+                sam3_factory=sam3_factory, demo_reader_factory=demo_reader_factory, session=self.session,
+                model_trace_output=model_trace_output, trace_event=trace_event,
+            )
+            self._dispatcher = dispatcher
+            before = _fast_metrics(self.tracking.worker)
             run_dispatcher(dispatcher, max_ticks=max_ticks, cancel=cancel, realtime=realtime,
-                           progress=progress, panel=panel)
+                           progress=progress, panel=panel, trace_event=trace_event)
             retained = self.session.recent_summaries()
             attempts = tuple(vars(row).copy() for row in retained
                              if getattr(row, "episode_id", self.session.episode_id) == self.session.episode_id)
@@ -230,7 +262,7 @@ class AtlasApplication:
                 seed=actual_seed,
                 success=model_declared_finish,
                 reason=dispatcher.reason,
-                final_stage=dispatcher.stage.value,
+                final_stage=dispatcher.stage,
                 attempts=attempts,
                 actor_version=actor_version,
                 dropped_transitions_cumulative=self.tracking.dropped_transitions,
@@ -252,14 +284,25 @@ class AtlasApplication:
                 last_auxiliary_error=getattr(dispatcher, "last_auxiliary_error", None),
                 last_action_error=getattr(dispatcher, "last_action_error", None),
                 model_declared_finish=model_declared_finish,
+                task_id=identity[0], definition_digest=identity[1],
             )
             self.results.append(result)
             # Only the task actually used by this dispatcher, including activated
             # retry-boundary revisions, becomes the next episode's incumbent.
             self.latest_compiled = dispatcher.compiled
+            complete = True
             return result
+        except BaseException as exc:
+            trace_event("episode_error", {"error_type": type(exc).__name__})
+            raise
         finally:
-            self._dispatcher = None
+            try:
+                if self._dispatcher is not None:
+                    self._dispatcher.close()
+            finally:
+                self._dispatcher = None
+                if trace is not None:
+                    trace.close(complete=complete)
 
     def close(self):
         if self._closed:
@@ -280,7 +323,8 @@ def compose_application(*, simulator, project_root: str | Path | None = None,
                         reference_config="configs/control/references.yaml", reference_catalog=None,
                         tracker_config="configs/control/scalebfm.yaml", robot_config="configs/robots/g1_body.yaml",
                         hand_config="configs/robots/revo2.yaml", fast_config="configs/control/fast.yaml",
-                        tracker_device="cuda", learner_device="cpu", pending_capacity=4096) -> AtlasApplication:
+                        tracker_device="cuda", learner_device="cpu", pending_capacity=4096,
+                        definition=None) -> AtlasApplication:
     """Explicitly load local configuration/weights, without starting any worker.
 
     Empty/mismatched catalogs fail before checkpoint loading. Real scene creation
@@ -288,7 +332,7 @@ def compose_application(*, simulator, project_root: str | Path | None = None,
     """
     from .composition import TrackingLoop, project_path, project_root as default_root
     from atlas_harness.storage.reference_catalog import load_reference_catalog
-    from atlas_harness.adapters.brainco.hand import HandController
+    from atlas_harness.adapters.brainco.hand import HandController, HandStage
     from atlas_harness.learning.config import load_fast_config
     from atlas_harness.learning.control import ActorController
     from atlas_harness.learning.learner import FastLearner
@@ -303,6 +347,13 @@ def compose_application(*, simulator, project_root: str | Path | None = None,
     robot = read_config(project_path(robot_config, root))
     hands = read_config(project_path(hand_config, root))
     fast = load_fast_config(project_path(fast_config, root))
+    if definition is not None:
+        for side, modes in definition.hand_modes.items():
+            for mode in modes:
+                HandStage(mode)
+                pose = "open" if mode == "release" else mode
+                if pose not in hands["sim_only_poses"] or mode not in hands["stage_duration_s"]:
+                    raise ValueError(f"task declares unavailable {side} hand mode: {mode}")
     for motion in catalog.motions.values():
         if (set(motion.body_names) != set(control["selected_body_names"])
                 or set(motion.joint_names) != set(robot["joint_names"])):
@@ -317,22 +368,34 @@ def compose_application(*, simulator, project_root: str | Path | None = None,
         positions, quaternions = tracker.reference_fk(q[:, joint_order], root_pos, root_quat)
         return positions[:, body_order], quaternions[:, body_order]
 
-    worker = FastTrainingWorker(FastLearner(fast, device=learner_device))
+    import hashlib
+    import json
+    from dataclasses import asdict
+    scope = ""
+    if definition is not None:
+        scope = hashlib.sha256(json.dumps({
+            "task_id": definition.task_id, "definition_digest": definition.definition_digest,
+            "joint_names": robot["joint_names"], "body_names": control["selected_body_names"],
+            "tcp_sides": ["left", "right"], "action_dimension": fast.dimension,
+            "fast": asdict(fast), "hands": hands,
+        }, sort_keys=True, allow_nan=False).encode()).hexdigest()
+    worker = FastTrainingWorker(FastLearner(fast, device=learner_device, scope=scope))
     tracking = TrackingLoop(
         simulator, tracker, catalog.manager(),
         {side: HandController(hands, side=side) for side in ("left", "right")}, hands,
-        ActorController(fast, device=learner_device), worker, pending_capacity=pending_capacity,
+        ActorController(fast, device=learner_device, scope=scope), worker, pending_capacity=pending_capacity,
         startup_entry=entry_config, startup_fk=startup_fk,
     )
     return AtlasApplication(tracking, initial_hold_id=catalog.initial_hold_id,
-                            agent_config_dir=root / "configs/agents")
+                            agent_config_dir=root / "configs/agents", definition=definition)
 
 
 def run_isaac_task(compiled, *, client_factory, client_options: dict, max_ticks: int,
-                   media_scopes=(), project_root=None, reference_config="configs/control/references.yaml",
+                   media_scopes=(), project_root=None, reference_config=None,
                    task_config="configs/tasks/box_transport.yaml", demo_manifest=None, sam3_config=None,
                    device="cuda:0", learner_device="cpu", headless=True, seed=None, cancel=None,
-                   dispatcher_config: DispatcherConfig | None = None):
+                   dispatcher_config: DispatcherConfig | None = None,
+                   reference_sources=None, model_trace_output=None):
     """Own the real scene and application lifetimes around an already compiled task.
 
     Optional local tools are enabled only by explicit configuration. Compilation
@@ -352,7 +415,20 @@ def run_isaac_task(compiled, *, client_factory, client_options: dict, max_ticks:
         raise PermissionError("demo scope is required for the requested demo tool")
     root = default_root() if project_root is None else Path(project_root).resolve()
     from atlas_harness.storage.reference_catalog import load_reference_catalog
-    load_reference_catalog(reference_config, project_root=root)
+    from atlas_harness.storage.tasks import load_task_package
+    from .reference_preparation import prepare_task_catalog
+    package = load_task_package(task_config, project_root=root, manifest=demo_manifest,
+                                source_references=reference_sources, reference_config=reference_config)
+    if package.definition != compiled.definition:
+        raise ValueError("compiled task and selected runtime package differ")
+    missing = [name for name, item in package.inspect()["paths"].items() if not item["exists"]]
+    if missing:
+        raise FileNotFoundError(f"task resources are missing: {missing}")
+    reference_config, demo_manifest = package.reference_config, package.manifest
+    if demo_manifest is not None and "demo" not in media_scopes:
+        raise PermissionError("demo scope is required for task media")
+    catalog = prepare_task_catalog(load_reference_catalog(reference_config, project_root=root),
+                                   compiled, package.source_references, project_root=root)
     if sam3_config is not None:
         create_sam3_tool(project_root=root, config_path=sam3_config).close()  # Local config only; no CUDA.
     if demo_manifest is not None:
@@ -363,25 +439,29 @@ def run_isaac_task(compiled, *, client_factory, client_options: dict, max_ticks:
     sam3 = None if sam3_config is None else partial(create_sam3_tool, project_root=root, config_path=sam3_config)
     demo = None if demo_manifest is None else demo_reader_factory(demo_manifest, project_root=root)
     with launch_isaac_arena(root, task_config=task_config, headless=headless, device=device,
-                            seed=seed, cancel=cancel) as simulator:
+                            seed=seed, cancel=cancel, raw_task_config=package.simulation_config) as simulator:
         with compose_application(simulator=simulator, project_root=root, reference_config=reference_config,
+                                 reference_catalog=catalog, definition=package.definition,
+                                 robot_config=package.simulation_config["robot"]["body_config"],
+                                 hand_config=package.simulation_config["robot"]["hand_config"],
                                  tracker_device=device, learner_device=learner_device) as application:
             return application.run_episode(
                 compiled, client_factory=client_factory, client_options=client_options, max_ticks=max_ticks,
                 media_scopes=media_scopes, config=dispatcher_config, sam3_factory=sam3,
-                demo_reader_factory=demo, cancel=cancel,
+                demo_reader_factory=demo, cancel=cancel, model_trace_output=model_trace_output,
                 physics_evaluator=simulator.evaluate_task_geometry,
             )
 
 
 def run_isaac_experiment(compiled, *, client_factory, client_options: dict, media_scopes=(),
-                         project_root=None, reference_config="configs/control/references.yaml",
-                         reference_sources=None, task_config="configs/tasks/box_transport.yaml",
+                         project_root=None, reference_config=None,
+                         reference_sources=None, task_config=None,
                          demo_manifest=None, sam3_config=None, episodes: int = 10,
                          debug: bool = True, debug_only: bool = False, seed: int = 17,
                          max_ticks: int = 15_000, device="cuda:0",
                          learner_device="cpu", headless: bool = False, cancel=None,
-                         progress: ProgressCallback | None = None, panel_factory=None) -> ExperimentSummary:
+                         progress: ProgressCallback | None = None, panel_factory=None,
+                         task_package=None, model_trace_output=None) -> ExperimentSummary:
     """Run an isolated debug episode, then a fresh persistent learning group.
 
     The group owns one simulator/application and carries forward only learner state
@@ -405,11 +485,32 @@ def run_isaac_experiment(compiled, *, client_factory, client_options: dict, medi
     from atlas_harness.storage.reference_catalog import load_reference_catalog
     from .reference_preparation import prepare_task_catalog
 
+    from atlas_harness.storage.tasks import load_task_package
+    if task_config is None:
+        task_config = task_package.config_path if task_package is not None else "configs/tasks/box_transport.yaml"
+    package = load_task_package(task_config, project_root=root, manifest=demo_manifest,
+                                source_references=reference_sources, reference_config=reference_config)
+    if task_package is not None and package != task_package:
+        raise ValueError("explicit runtime selectors conflict with the supplied task package")
+    if (compiled.definition.task_id, compiled.definition.definition_digest) != (
+            package.definition.task_id, package.definition.definition_digest):
+        raise ValueError("compiled task and selected runtime package differ; recompile the selected inputs")
+    if "robot_rgb" not in media_scopes or (package.manifest is not None and "demo" not in media_scopes):
+        raise PermissionError("authorize the task's actual media scopes before launching Isaac")
+    missing = [name for name, item in package.inspect()["paths"].items() if not item["exists"]]
+    if missing:
+        raise FileNotFoundError(f"task resources are missing: {missing}")
+    reference_config, reference_sources, demo_manifest = package.reference_config, package.source_references, package.manifest
+    if demo_manifest is not None:
+        from atlas_harness.storage.demos import load_demo_bundle
+        if load_demo_bundle(demo_manifest, project_root=root).demo_id != compiled.demo_id:
+            raise ValueError("runtime demo must match the compiled demonstration")
+    elif compiled.demo_id is not None:
+        raise ValueError("reference-only task cannot run a demonstration-bound compilation")
+    robot_config = package.simulation_config["robot"]["body_config"]
+    hand_config = package.simulation_config["robot"]["hand_config"]
     base_catalog = load_reference_catalog(reference_config, project_root=root)
-    task_catalog = prepare_task_catalog(
-        base_catalog, compiled, {} if reference_sources is None else reference_sources,
-        project_root=root,
-    )
+    task_catalog = prepare_task_catalog(base_catalog, compiled, reference_sources, project_root=root)
     sam3 = None if sam3_config is None else partial(create_sam3_tool, project_root=root,
                                                     config_path=sam3_config)
     demo = None if demo_manifest is None else demo_reader_factory(demo_manifest, project_root=root)
@@ -422,19 +523,21 @@ def run_isaac_experiment(compiled, *, client_factory, client_options: dict, medi
     # Kit/SimulationApp is process-singleton state: debug and main applications
     # are isolated learners over the same simulator lifetime, never two launches.
     with launch_isaac_arena(root, task_config=task_config, headless=headless, device=device,
-                            seed=seed, cancel=cancel) as simulator:
+                            seed=seed, cancel=cancel, raw_task_config=package.simulation_config) as simulator:
         if panel_factory is not None:
             panel = panel_factory()
         try:
             if debug:
                 with compose_application(simulator=simulator, project_root=root,
                                          reference_config=reference_config, reference_catalog=task_catalog,
-                                         tracker_device=device, learner_device=learner_device) as debug_application:
+                                         tracker_device=device, learner_device=learner_device,
+                                         robot_config=robot_config, hand_config=hand_config,
+                                         definition=package.definition) as debug_application:
                     debug_result = debug_application.run_episode(
                         compiled, client_factory=client_factory, client_options=client_options,
                         max_ticks=max_ticks, media_scopes=media_scopes, config=config,
                         sam3_factory=sam3, demo_reader_factory=demo, cancel=cancel,
-                        progress=progress, panel=panel,
+                        progress=progress, panel=panel, model_trace_output=model_trace_output,
                         physics_evaluator=simulator.evaluate_task_geometry,
                     )
                 # Release the debug tracker/learner before loading the main group.
@@ -445,7 +548,8 @@ def run_isaac_experiment(compiled, *, client_factory, client_options: dict, medi
                 with compose_application(simulator=simulator, project_root=root,
                                          reference_config=reference_config,
                                          reference_catalog=task_catalog, tracker_device=device,
-                                         learner_device=learner_device) as application:
+                                         learner_device=learner_device, definition=package.definition,
+                                         robot_config=robot_config, hand_config=hand_config) as application:
                     for _ in range(episodes):
                         if cancel is not None and cancel.is_set():
                             break
@@ -453,7 +557,7 @@ def run_isaac_experiment(compiled, *, client_factory, client_options: dict, medi
                             latest, client_factory=client_factory, client_options=client_options,
                             max_ticks=max_ticks, media_scopes=media_scopes, config=config,
                             sam3_factory=sam3, demo_reader_factory=demo, cancel=cancel,
-                            progress=progress, panel=panel,
+                            progress=progress, panel=panel, model_trace_output=model_trace_output,
                             physics_evaluator=simulator.evaluate_task_geometry,
                         )
                         results.append(result)
@@ -466,7 +570,7 @@ def run_isaac_experiment(compiled, *, client_factory, client_options: dict, medi
 
 def run_dispatcher(dispatcher: ModelDispatcher, *, max_ticks: int, cancel=None,
                    realtime: bool = True, progress: ProgressCallback | None = None,
-                   panel=None) -> tuple[bool, str]:
+                   panel=None, trace_event=None) -> tuple[bool, str]:
     """Keep physics ticking during network work; only consume ready model output.
 
     Real-time pacing prevents a fast simulator from ageing every API request by
@@ -491,28 +595,40 @@ def run_dispatcher(dispatcher: ModelDispatcher, *, max_ticks: int, cancel=None,
             events = ([] if drain_progress is None else drain_progress(
                 episode=dispatcher.context.episode_id, attempt=dispatcher.context.attempt_id,
                 spec_version=dispatcher.context.spec_version,
+                task_id=dispatcher.context.task_id, definition_digest=dispatcher.context.definition_digest,
             ))
             if events:
+                if trace_event is not None:
+                    for event in events:
+                        trace_event("event_received", {"event_id": event.event_id,
+                                                       "sequence": event.tag.sequence,
+                                                       "kind": event.kind})
                 if panel is not None:
                     from atlas_harness.adapters.isaac_arena.model_panel import ModelPanelEntry
                     panel.append([ModelPanelEntry(
-                        event.tag.episode, event.tag.attempt, event.tag.spec_version,
-                        event.tag.sequence, event.order, event.kind, event.role,
-                        event.request_id, event.public,
+                        episode=event.tag.episode, attempt=event.tag.attempt,
+                        spec_version=event.tag.spec_version, sequence=event.tag.sequence,
+                        order=event.order, kind=event.kind, role=event.role,
+                        request_id=event.request_id, public=event.public,
+                        task_id=event.tag.task_id, definition_digest=event.tag.definition_digest,
                     ) for event in events])
                 if handoff is not None:
                     for event in events:
                         handoff.submit({"type": "model", "event": event,
-                                        "stage": dispatcher.stage.value,
+                                        "stage": dispatcher.stage,
                                         "reference_id": dispatcher.tracking.references.current_motion_id,
-                                        "hand_stage": dispatcher.hand_stage})
-            status = {"episode": dispatcher.context.episode_id,
+                                        "hand_stages": dict(dispatcher.hand_stages)})
+            status = {"task_id": dispatcher.context.task_id,
+                      "definition_digest": dispatcher.context.definition_digest,
+                      "hand_stages": dict(dispatcher.hand_stages),
+                      "episode": dispatcher.context.episode_id,
                       "attempt": dispatcher.context.attempt_id,
                       "spec_version": dispatcher.context.spec_version,
-                      "stage": dispatcher.stage.value,
+                      "stage": dispatcher.stage,
                       "reference_id": dispatcher.tracking.references.current_motion_id,
-                      "hand_stage": dispatcher.hand_stage,
-                      "tick": dispatcher.tracking.tick_index}
+                      "tick": dispatcher.tracking.tick_index,
+                      "reference_frames_remaining": dispatcher.tracking.references.frames_remaining,
+                      **dispatcher.tracking.references.continuation_status}
             if loop_index % 5 == 0 or dispatcher.terminal:
                 update_status = getattr(panel, "update_status", None)
                 if callable(update_status):

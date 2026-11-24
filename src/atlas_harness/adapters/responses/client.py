@@ -29,6 +29,8 @@ class ResponsesConfig:
     api_key: str = field(repr=False)
     model: str
     stream: bool = True
+    reasoning_effort: str | None = None
+    reasoning_summary: str | None = None
 
     def __post_init__(self) -> None:
         parsed = urllib.parse.urlsplit(self.endpoint)
@@ -38,6 +40,10 @@ class ResponsesConfig:
             raise ValueError("Responses endpoint must not contain userinfo")
         if not self.api_key or not self.model:
             raise ValueError("Responses API key and model are required")
+        if self.reasoning_effort is not None and not self.reasoning_effort:
+            raise ValueError("reasoning effort must be nonempty when configured")
+        if self.reasoning_summary is not None and not self.reasoning_summary:
+            raise ValueError("reasoning summary must be nonempty when configured")
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -76,6 +82,7 @@ class ResponsesModelClient:
         tools: Sequence[Mapping[str, Any]],
         *,
         cancel: Any | None = None,
+        public_event: Any | None = None,
     ) -> ModelResponse:
         if self._cancelled(cancel):
             raise ResponsesClientError("request cancelled")
@@ -86,6 +93,12 @@ class ResponsesModelClient:
             "tools": [self._translate_tool(tool) for tool in tools],
             "stream": self._config.stream,
         }
+        reasoning = {key: value for key, value in (
+            ("effort", self._config.reasoning_effort),
+            ("summary", self._config.reasoning_summary),
+        ) if value is not None}
+        if reasoning:
+            payload["reasoning"] = reasoning
         request = urllib.request.Request(
             self._config.endpoint,
             data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
@@ -100,9 +113,12 @@ class ResponsesModelClient:
             with self._opener.open(request, timeout=None) as response:
                 content_type = response.headers.get_content_type()
                 if content_type == "text/event-stream":
-                    raw = self._read_sse(response, cancel)
+                    raw = self._read_sse(response, cancel, public_event)
                 else:
                     raw = json.loads(self._read_json(response, cancel))
+                    self._emit_response_summaries(raw, public_event, {})
+                    if not self._has_public_summary(raw):
+                        self._emit(public_event, "reasoning_summary_unavailable", {"status": "not provided by service"})
         except urllib.error.HTTPError as exc:
             raise ResponsesClientError(f"provider returned HTTP {exc.code}") from None
         except urllib.error.URLError as exc:
@@ -205,9 +221,10 @@ class ResponsesModelClient:
             "strict": strict,
         }
 
-    def _read_sse(self, response: Any, cancel: Any | None) -> Mapping[str, Any]:
+    def _read_sse(self, response: Any, cancel: Any | None, public_event: Any | None) -> Mapping[str, Any]:
         completed: Mapping[str, Any] | None = None
         data_lines: list[str] = []
+        emitted: dict[tuple[str, int], str] = {}
         for raw_line in response:
             self._check_cancel(cancel)
             line = raw_line.decode("utf-8").rstrip("\r\n")
@@ -223,8 +240,10 @@ class ResponsesModelClient:
                 break
             event = json.loads(data)
             event_type = event.get("type")
+            self._emit_public_summaries(event, public_event, emitted)
             if event_type == "response.completed" and isinstance(event.get("response"), Mapping):
                 completed = event["response"]
+                self._emit_response_summaries(completed, public_event, emitted)
             elif event_type in {"error", "response.failed"}:
                 raise ResponsesClientError("provider stream reported failure")
             elif event_type in {"response.incomplete", "response.cancelled"}:
@@ -232,7 +251,86 @@ class ResponsesModelClient:
         self._check_cancel(cancel)
         if completed is None or completed.get("status", "completed") != "completed":
             raise ResponsesClientError("provider stream ended without a completed response")
+        if not emitted:
+            self._emit(public_event, "reasoning_summary_unavailable", {"status": "not provided by service"})
         return completed
+
+    @staticmethod
+    def _emit(public_event: Any | None, kind: str, public: Mapping[str, Any]) -> None:
+        if public_event is None:
+            return
+        try:
+            public_event(kind, public=public)
+        except Exception:
+            pass
+
+    @classmethod
+    def _emit_summary(cls, public_event: Any | None, emitted: dict[tuple[str, int], str],
+                      item_id: Any, index: int, text: Any, *, delta: bool = False) -> None:
+        if not isinstance(text, str) or not text:
+            return
+        key = (str(item_id or ""), index)
+        previous = emitted.get(key, "")
+        update = "append"
+        if delta:
+            # Identical consecutive chunks are real repeated text, not duplicates.
+            emitted[key], value = previous + text, text
+        else:
+            emitted[key] = text
+            if text.startswith(previous):
+                value = text[len(previous):]
+            else:
+                # Preserve a provider correction explicitly rather than claiming
+                # its incompatible final text was a suffix of the streamed text.
+                value, update = text, "replace"
+        if value:
+            cls._emit(public_event, "reasoning_summary", {
+                "summary": value, "summary_index": index, "item_id": key[0], "update": update})
+
+    @classmethod
+    def _emit_public_summaries(cls, event: Mapping[str, Any], public_event: Any | None,
+                               emitted: dict[tuple[str, int], str]) -> None:
+        # Accept only explicitly public summary fields, never raw reasoning or
+        # opaque continuation data. Done/completed events carry cumulative text.
+        item = event.get("item") if isinstance(event.get("item"), Mapping) else event
+        item_id = item.get("id", event.get("item_id", ""))
+        kind = str(event.get("type", ""))
+        index = int(event.get("summary_index", 0))
+        if kind in {"response.reasoning_summary_text.delta", "response.reasoning_summary.delta"}:
+            cls._emit_summary(public_event, emitted, item_id, index, event.get("delta"), delta=True)
+            return
+        if kind in {"response.reasoning_summary_text.done", "response.reasoning_summary.done"}:
+            cls._emit_summary(public_event, emitted, item_id, index, event.get("text"))
+        if kind == "response.reasoning_summary_part.done":
+            part = event.get("part")
+            if isinstance(part, Mapping):
+                cls._emit_summary(public_event, emitted, item_id, index, part.get("text"))
+        summary = event.get("summary", item.get("summary"))
+        if isinstance(summary, str):
+            cls._emit_summary(public_event, emitted, item_id, index, summary)
+        elif isinstance(summary, Sequence) and not isinstance(summary, (str, bytes, bytearray)):
+            for index, value in enumerate(summary):
+                cls._emit_summary(public_event, emitted, item_id, index,
+                                  value.get("text") if isinstance(value, Mapping) else value)
+
+    @staticmethod
+    def _has_public_summary(response: Mapping[str, Any]) -> bool:
+        return any(isinstance(item, Mapping) and item.get("type") == "reasoning" and item.get("summary")
+                   for item in response.get("output", ()))
+
+    @classmethod
+    def _emit_response_summaries(cls, response: Mapping[str, Any], public_event: Any | None,
+                                 emitted: dict[tuple[str, int], str]) -> None:
+        for item in response.get("output", ()):
+            if not isinstance(item, Mapping) or item.get("type") != "reasoning":
+                continue
+            summary = item.get("summary")
+            if isinstance(summary, Sequence) and not isinstance(summary, (str, bytes, bytearray)):
+                for index, value in enumerate(summary):
+                    cls._emit_summary(public_event, emitted, item.get("id"), index,
+                                      value.get("text") if isinstance(value, Mapping) else value)
+            elif isinstance(summary, str):
+                cls._emit_summary(public_event, emitted, item.get("id"), 0, summary)
 
     def _read_json(self, response: Any, cancel: Any | None) -> str:
         chunks: list[bytes] = []

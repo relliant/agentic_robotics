@@ -37,8 +37,11 @@ class HandoffState:
 class ActorController:
     """Owns the control actor; snapshots are accepted only at attempt boundaries."""
 
-    def __init__(self, config: FastConfig, *, device: str | torch.device = "cpu") -> None:
+    def __init__(self, config: FastConfig, *, device: str | torch.device = "cpu", scope: str = "") -> None:
+        if not isinstance(scope, str):
+            raise TypeError("actor scope must be an opaque string")
         self.config = config
+        self.scope = scope
         self.device = torch.device(device)
         self.actor = Actor(config.dimension, config.hidden_sizes, config.residual_rate_limit).to(self.device)
         self.actor.eval()
@@ -54,6 +57,8 @@ class ActorController:
     def begin_attempt(self, snapshot: "LearnerSnapshot | None" = None,
                       handoff: HandoffState | None = None) -> None:
         """The sole API that swaps actor parameters on the control path."""
+        if snapshot is not None and snapshot.scope != self.scope:
+            raise ValueError("fast learner snapshot scope is incompatible with this actor")
         if snapshot is not None and (not self._snapshot_loaded or snapshot.version > self.actor_version):
             self.actor.load_state_dict(snapshot.actor_state_dict())
             self.actor_version = snapshot.version
@@ -92,21 +97,20 @@ class ActorController:
         self._validate_vector(value, "residual")
         self._u = value.clamp(-self.config.residual_limit, self.config.residual_limit)
 
-    def command(self, c: Tensor, n: Tensor, *, attempt_index: int, phase: str,
+    def command(self, c: Tensor, n: Tensor, *, attempt_index: int, adaptation_enabled: bool,
                 exploration_enabled: bool = True) -> ControlOutput:
         c_value = torch.as_tensor(c, dtype=torch.float32, device=self.device)
         n_value = torch.as_tensor(n, dtype=torch.float32, device=self.device)
         self._validate_vector(c_value, "c")
         self._validate_vector(n_value, "n")
         with torch.no_grad():
-            pickup_adaptation = phase in {"pickup_reach", "pickup_hold"}
             proposed_delta = (
                 self.actor(c_value.unsqueeze(0), n_value.unsqueeze(0)).squeeze(0)
-                if pickup_adaptation else torch.zeros_like(self._u)
+                if adaptation_enabled else torch.zeros_like(self._u)
             )
             exploratory = bool(
                 exploration_enabled and attempt_index < self.config.exploration_attempts
-                and pickup_adaptation
+                and adaptation_enabled
             )
             if exploratory:
                 noise = torch.randn(self.config.dimension, generator=self._generator, device=self.device)

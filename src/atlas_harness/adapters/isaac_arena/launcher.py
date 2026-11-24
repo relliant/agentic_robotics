@@ -15,9 +15,9 @@ from typing import Any, Iterator, Mapping
 import yaml
 
 from .adapter import IsaacArenaAdapter
-from .randomization import randomize_episode
 from .robot_asset import convert_robot_urdf_after_app_launch
-from .task import finalize_scene_after_spawn, make_sim_cfg, make_task_cfg
+from .shared_robot import validate_robot_config
+from .task_plugin import load_task_plugin
 
 
 LEGACY_ASSET_SOURCE = "urdf"
@@ -43,12 +43,17 @@ def _project_path(project_root: Path, value: str | Path) -> Path:
 def _resolved_configs(
     project_root: Path,
     task_config: str | Path,
+    raw_task_config: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    task = _load_mapping(_project_path(project_root, task_config))
+    task = dict(raw_task_config) if raw_task_config is not None else _load_mapping(_project_path(project_root, task_config))
     robot_spec = task.get("robot")
     if not isinstance(robot_spec, Mapping):
         raise TypeError("task robot configuration must be a mapping")
 
+    root_plugin = task.get("root_plugin")
+    if not isinstance(root_plugin, str) or not root_plugin.strip():
+        raise ValueError("task configuration must declare a trusted root_plugin entrypoint")
+    task["root_plugin"] = root_plugin
     task["arena_asset_root"] = str(_project_path(project_root, task["arena_asset_root"]))
     body = _load_mapping(_project_path(project_root, robot_spec["body_config"]))
     hand = _load_mapping(_project_path(project_root, robot_spec["hand_config"]))
@@ -75,6 +80,7 @@ def _resolved_configs(
         "urdf_path": str(_project_path(project_root, urdf)) if urdf else None,
         "usd_path": str(usd_path),
     }
+    validate_robot_config(robot)
     return task, robot
 
 
@@ -87,6 +93,7 @@ def launch_isaac_arena(
     device: str = "cuda:0",
     seed: int | None = None,
     cancel: Any | None = None,
+    raw_task_config: Mapping[str, Any] | None = None,
 ) -> Iterator[IsaacArenaAdapter]:
     """Launch and yield the sole physics owner for the original Arena box scene.
 
@@ -100,7 +107,7 @@ def launch_isaac_arena(
     root = Path(project_root).expanduser().resolve()
     if not root.is_dir():
         raise NotADirectoryError(f"project root is missing: {root}")
-    task, robot = _resolved_configs(root, task_config)
+    task, robot = _resolved_configs(root, task_config, raw_task_config)
 
     app_launcher = None
     simulation_app = None
@@ -136,11 +143,14 @@ def launch_isaac_arena(
                 convert_robot_urdf_after_app_launch(robot["urdf_path"], usd_path)
             )
 
-        sim_cfg = make_sim_cfg()
+        # Task code is deliberately imported only after AppLauncher.  Preflight above
+        # validates the configured entrypoint without importing an Isaac plugin.
+        plugin = load_task_plugin(task["root_plugin"], task, robot)
+        sim_cfg = plugin.make_sim_cfg()
         sim_cfg.device = device
         simulation = SimulationContext(sim_cfg)
-        scene = InteractiveScene(make_task_cfg(task, robot))
-        finalize_scene_after_spawn()
+        scene = InteractiveScene(plugin.make_scene_cfg())
+        plugin.post_spawn()
 
         # Required once to play the timeline and initialize physics handles. This
         # startup reset is not a task-control step and does not call env.step.
@@ -156,7 +166,7 @@ def launch_isaac_arena(
                 else (int(seed) ^ ((episode_index + 1) * 0x9E3779B185EBCA87))
                 & 0xFFFFFFFFFFFFFFFF
             )
-            randomize_episode(scene, task, seed=episode_seed)
+            plugin.randomize_episode(scene, seed=episode_seed)
             episode_index += 1
             return episode_seed
 
@@ -165,6 +175,9 @@ def launch_isaac_arena(
             scene,
             body_joint_names=robot["body"]["joint_names"],
             episode_randomizer=randomize,
+            task_evaluator=plugin.evaluate,
+            physics_dt_s=plugin.physics_dt_s,
+            substeps_per_control_tick=plugin.substeps_per_control_tick,
             is_running=simulation_app.is_running,
             cancel=cancel,
         )

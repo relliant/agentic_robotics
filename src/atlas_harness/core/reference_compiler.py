@@ -7,8 +7,6 @@ from typing import Mapping
 import numpy as np
 
 from .reference_manager import REFERENCE_HZ, ReferenceMotion
-from .task_compiler import PHASES
-from .task_executor import Stage
 
 _EXECUTION_FIELDS = frozenset({"root_body", "support_bodies", "transition_limits", "safe_stops",
                                "hold_motion", "execution_stages", "demo_phase"})
@@ -53,11 +51,11 @@ def slice_reference_motion(motion: ReferenceMotion, *, motion_id: str, start_s: 
     if not isinstance(execution, Mapping) or set(execution) - _EXECUTION_FIELDS:
         raise ValueError("unsupported execution annotation")
     stages = execution.get("execution_stages", ())
-    if isinstance(stages, (str, bytes)) or any(s not in {stage.value for stage in Stage} for s in stages):
-        raise ValueError("unknown execution stage")
+    if not isinstance(stages, (list, tuple)) or any(not isinstance(s, str) or not s.strip() for s in stages):
+        raise ValueError("execution stages must be descriptive nonempty labels")
     phase = execution.get("demo_phase")
-    if phase is not None and (phase not in PHASES or not motion.metadata.get("source_demo_id")):
-        raise ValueError("a demo phase requires a bound source demo")
+    if phase is not None and (not isinstance(phase, str) or not phase.strip()):
+        raise ValueError("segment label must be nonempty")
     metadata = {key: value for key, value in motion.metadata.items() if key not in _EXECUTION_FIELDS}
     metadata.update(execution)
     metadata.update({"source_reference_id": motion.metadata.get("source_reference_id", motion.motion_id),

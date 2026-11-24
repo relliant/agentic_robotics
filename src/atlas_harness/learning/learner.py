@@ -33,6 +33,7 @@ class LearnerSnapshot:
     ensemble: StateItems
     model_updates: int
     actor_updates: int
+    scope: str = ""
 
     def actor_state_dict(self) -> dict[str, Tensor]:
         return {name: value.clone() for name, value in self.actor}
@@ -60,8 +61,11 @@ class FastLearner:
         "hand_spacing_min", "hand_spacing_max",
     )
 
-    def __init__(self, config: FastConfig, *, device: str | torch.device = "cpu") -> None:
+    def __init__(self, config: FastConfig, *, device: str | torch.device = "cpu", scope: str = "") -> None:
+        if not isinstance(scope, str):
+            raise TypeError("learner scope must be an opaque string")
         self.config = config
+        self.scope = scope
         self.device = torch.device(device)
         torch.manual_seed(config.seed)
         self.ensemble = DynamicsEnsemble(config.dimension, config.ensemble_size,
@@ -175,7 +179,7 @@ class FastLearner:
         with self._lock:
             return LearnerSnapshot(self._version, _freeze_state(self.actor),
                                    _freeze_state(self.ensemble), self._model_steps,
-                                   self._actor_steps)
+                                   self._actor_steps, self.scope)
 
     def save(self, path: str | Path) -> None:
         """Optionally save numeric weights/counters; replay is intentionally omitted."""
@@ -192,6 +196,7 @@ class FastLearner:
             "version": snapshot.version,
             "model_updates": snapshot.model_updates,
             "actor_updates": snapshot.actor_updates,
+            "scope": self.scope,
             "actor": snapshot.actor_state_dict(),
             "ensemble": snapshot.ensemble_state_dict(),
         }
@@ -202,6 +207,8 @@ class FastLearner:
         payload = torch.load(Path(path), map_location=self.device, weights_only=True)
         if not isinstance(payload, Mapping) or payload.get("format_version") != self.FORMAT_VERSION:
             raise ValueError("unsupported fast learner weights format")
+        if payload.get("scope") != self.scope:
+            raise ValueError("saved fast learner scope is incompatible with this task")
         expected = (self.config.dimension, self.config.ensemble_size, list(self.config.hidden_sizes))
         found = (payload.get("dimension"), payload.get("ensemble_size"), payload.get("hidden_sizes"))
         if found != expected:

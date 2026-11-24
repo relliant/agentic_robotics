@@ -14,6 +14,8 @@ class Evidence:
     spec_version: int
     attempt_id: int
     payload: Mapping[str, Any]
+    task_id: str = ""
+    definition_digest: str = ""
     error: str | None = None
 
 
@@ -26,6 +28,8 @@ class AttemptSummary:
     actor_version: int
     result: str
     reason: str
+    task_id: str = ""
+    definition_digest: str = ""
 
 
 @dataclass
@@ -39,12 +43,16 @@ class SessionState:
     active_kind: str | None = None
     active_spec_version: int = 0
     active_actor_version: int = 0
+    task_id: str = ""
+    definition_digest: str = ""
     _evidence: Deque[Evidence] = field(init=False, repr=False)
     _summaries: Deque[AttemptSummary] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.evidence_capacity < 1 or self.summary_capacity < 1:
             raise ValueError("session capacities must be positive")
+        if bool(self.task_id) != bool(self.definition_digest):
+            raise ValueError("session task identity requires task_id and definition_digest together")
         self._evidence = deque(maxlen=self.evidence_capacity)
         self._summaries = deque(maxlen=self.summary_capacity)
 
@@ -69,7 +77,7 @@ class SessionState:
             raise RuntimeError("no active attempt")
         summary = AttemptSummary(
             self.episode_id, self.attempt_id, self.active_kind, self.active_spec_version,
-            self.active_actor_version, result, reason,
+            self.active_actor_version, result, reason, self.task_id, self.definition_digest,
         )
         self._summaries.append(summary)
         self.active_kind = None
@@ -81,6 +89,8 @@ class SessionState:
             return False
         if evidence.attempt_id != self.attempt_id:
             return False
+        if self.task_id and (evidence.task_id != self.task_id or evidence.definition_digest != self.definition_digest):
+            return False
         self._evidence.append(evidence)
         return True
 
@@ -89,7 +99,8 @@ class SessionState:
             return ()
         return tuple(
             item for item in self._evidence
-            if item.attempt_id == self.attempt_id and item.spec_version == self.active_spec_version
+            if (item.attempt_id == self.attempt_id and item.spec_version == self.active_spec_version
+                and (not self.task_id or (item.task_id == self.task_id and item.definition_digest == self.definition_digest)))
         )
 
     def recent_summaries(self) -> tuple[AttemptSummary, ...]:

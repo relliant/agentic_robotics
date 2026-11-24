@@ -10,7 +10,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from atlas_harness.app.workers import WorkTag
-from atlas_harness.core.grounding import RgbdFrame, SupportSurface, segmented_clouds, fit_support, backproject
+from atlas_harness.core.grounding import RgbdFrame, SupportSurface, segmented_clouds, backproject
 from atlas_harness.core.navigation import ObservedVoxels
 
 
@@ -39,8 +39,8 @@ class PerceptionCoordinator:
 
     Call poll from a perception/application worker, not inside the 50 Hz tracker
     tick: plane fitting and depth ray integration have no real-time guarantee.
-    Missing or ambiguous masks stay unknown; this never chooses a box by GT or
-    silently associates multiple same-phrase instances.
+    Missing or ambiguous masks stay unknown; this never chooses an entity by GT
+    or silently associates multiple same-phrase instances.
     """
     def __init__(self, segment_worker, *, capacity: int = 2, max_age_s: float = 2.,
                  min_score: float = .5, min_points: int = 40):
@@ -53,15 +53,18 @@ class PerceptionCoordinator:
         self.worker = segment_worker
         self.capacity, self.max_age_s = capacity, max_age_s
         self.min_score, self.min_points = min_score, min_points
-        self._context: tuple[int, int, int] | None = None
+        self._context: tuple[int, int, int, str, str] | None = None
         self._sequence = 0
         self._pending: OrderedDict[int, _Pending] = OrderedDict()
         self._last_frames: dict[str, int] = {}
         self._map_frame: int | None = None
         self.observed_space = ObservedVoxels(max_age=max_age_s)
 
-    def set_context(self, *, episode: int, attempt: int, spec_version: int) -> None:
-        context = (episode, attempt, spec_version)
+    def set_context(self, *, episode: int, attempt: int, spec_version: int,
+                    task_id: str = "", definition_digest: str = "") -> None:
+        if not isinstance(task_id, str) or not isinstance(definition_digest, str):
+            raise ValueError("perception task identity must be strings")
+        context = (episode, attempt, spec_version, task_id, definition_digest)
         if context == self._context:
             return
         if self._context is None or self._context[0] != episode:
@@ -74,11 +77,11 @@ class PerceptionCoordinator:
     def submit(self, frame: RgbdFrame, *, entity: str, phrase: str) -> bool:
         if self._context is None:
             raise RuntimeError("set perception episode/attempt/spec before submission")
-        episode, attempt, version = self._context
+        episode, attempt, version, task_id, definition_digest = self._context
         if (frame.episode_id, frame.spec_version) != (episode, version):
             raise ValueError("capture belongs to a different episode/spec")
-        if entity not in {"box", "shelf"} or not isinstance(phrase, str) or not phrase.strip():
-            raise ValueError("nonempty box/shelf grounding phrase required")
+        if not isinstance(entity, str) or not entity.strip() or not isinstance(phrase, str) or not phrase.strip():
+            raise ValueError("nonempty entity ID and grounding phrase required")
         if any(p.entity == entity for p in self._pending.values()):
             return False
         if len(self._pending) >= self.capacity:
@@ -91,7 +94,7 @@ class PerceptionCoordinator:
                             frame.rgb.copy(), frame.depth.copy(), frame.intrinsic.copy(),
                             frame.camera_position.copy(), frame.camera_quaternion_wxyz.copy())
         self._sequence += 1
-        tag = WorkTag(episode, attempt, version, self._sequence)
+        tag = WorkTag(episode, attempt, version, self._sequence, task_id, definition_digest)
         if not self.worker.submit(tag, (capture, phrase), timeout=None):
             return False
         self._pending[tag.sequence] = _Pending(tag, entity, phrase, capture)
@@ -106,9 +109,10 @@ class PerceptionCoordinator:
     def poll(self, *, now: float) -> tuple[GroundingResult, ...]:
         if self._context is None or not np.isfinite(now):
             raise ValueError("active context and finite simulation timestamp required")
-        episode, attempt, version = self._context
+        episode, attempt, version, task_id, definition_digest = self._context
         ready = []
-        results = self.worker.poll(episode=episode, attempt=attempt, spec_version=version)
+        results = self.worker.poll(episode=episode, attempt=attempt, spec_version=version,
+                                   task_id=task_id, definition_digest=definition_digest)
         for result in results:
             pending = self._pending.pop(result.tag.sequence, None)
             if pending is None or result.tag != pending.tag:
@@ -136,7 +140,9 @@ class PerceptionCoordinator:
                 if len(points) < self.min_points:
                     ready.append(self._unknown(pending, "insufficient valid observed depth"))
                     continue
-                surface = fit_support(points, frame.timestamp) if pending.entity == "shelf" else None
+                # A declared support role is supplied by the observation caller;
+                # this generic segmenter never infers semantics from an entity name.
+                surface = None
                 points.setflags(write=False)
                 ready.append(GroundingResult(pending.entity, pending.phrase, frame.frame_id,
                     frame.timestamp, points, surface, "observed surface only; not an inferred object center", pending.tag))

@@ -1,18 +1,16 @@
 role: revision_scorer
 prompt: >-
-  Compare incumbent and candidate task phrases/predicate parameters on exactly the
-  same supplied cached image sequence and follow-up observations. Neither version
-  may change the fixed task identity or remove required support/release/retreat.
-  Return exactly status="proposal", episode_id, attempt_id, spec_version (the
-  incumbent version), and scores. Include every supplied frame exactly once.
-  Each scores row has frame_id, incumbent, candidate. Each version's metrics has
-  exactly misses, wrong_object, false_success, contradictions; values are integers
-  0..100 counting observed errors, not confidence percentages. Missing candidate
-  observations are not zero errors. If evidence is insufficient return status
-  unknown rather than invent scores. Counts are model judgments, not simulator
-  ground truth. Prefer conservative rejection when a patch could increase false
-  success or wrong-object matching. Do not approve your own patch; local paired
-  comparison and later attempt-boundary activation are separate operations.
+  Compare incumbent and candidate task_definition semantics on exactly the same
+  supplied cached observations. Neither version may change task identity, declared
+  entities, predicate structure, outcomes, references, robot capability or scene.
+  Return exactly status="proposal", task_id, definition_digest, episode_id,
+  attempt_id, spec_version and scores. Include every supplied frame exactly once.
+  Each scores row has frame_id, incumbent and candidate. Each version has exactly
+  misses, wrong_object, false_success and contradictions as integer counts 0..100,
+  not confidence values. If evidence is insufficient return unknown rather than
+  inventing scores. These are model judgments, not simulator ground truth. Prefer
+  conservative rejection where a patch could increase false success or wrong-object
+  matching; scoring does not itself activate a patch.
 allowed_tools:
   - read_recent_evidence
   - read_task_spec

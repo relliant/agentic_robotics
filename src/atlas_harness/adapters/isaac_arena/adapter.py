@@ -52,12 +52,20 @@ class IsaacArenaAdapter:
         camera_key: str = "front_camera",
         body_joint_names: Sequence[str] = (),
         episode_randomizer=None,
+        task_evaluator=None,
+        physics_dt_s: float = PHYSICS_DT,
+        substeps_per_control_tick: int = SUBSTEPS,
         is_running=None,
         cancel=None,
     ):
         self.sim = simulation
         self.scene = scene
         self._episode_randomizer = episode_randomizer
+        self._task_evaluator = task_evaluator
+        self._physics_dt_s = float(physics_dt_s)
+        self._substeps_per_control_tick = int(substeps_per_control_tick)
+        if self._physics_dt_s != self.PHYSICS_DT or self._substeps_per_control_tick != self.SUBSTEPS:
+            raise ValueError("IsaacArenaAdapter requires the unique 1 ms × 20 physics stepper")
         self._is_running = is_running
         self._cancel = cancel
         self.robot = scene[robot_key]
@@ -72,8 +80,8 @@ class IsaacArenaAdapter:
         self._sim_time = 0.0
         self._episode_seed: int | None = None
         dt = float(self.sim.get_physics_dt())
-        if abs(dt - self.PHYSICS_DT) > 1.0e-9:
-            raise ValueError(f"physics dt must be {self.PHYSICS_DT}, got {dt}")
+        if abs(dt - self._physics_dt_s) > 1.0e-9:
+            raise ValueError(f"physics dt must be {self._physics_dt_s}, got {dt}")
 
     def control_tick(self, targets_by_name: Mapping[str, float]) -> RobotObservation:
         if self._cancelled() or (self._is_running is not None and not self._is_running()):
@@ -99,12 +107,12 @@ class IsaacArenaAdapter:
 
         tensor = torch.as_tensor(target, device=self.robot.device).unsqueeze(0)
         # Hold the same target across twenty 1 ms steps per 50 Hz control tick.
-        for _ in range(self.SUBSTEPS):
+        for _ in range(self._substeps_per_control_tick):
             self.robot.set_joint_position_target(tensor)
             self.scene.write_data_to_sim()
             self.sim.step(render=False)
-            self.scene.update(self.PHYSICS_DT)
-            self._sim_time += self.PHYSICS_DT
+            self.scene.update(self._physics_dt_s)
+            self._sim_time += self._physics_dt_s
         self.sim.render()
         # Camera buffers and their pose are lazily refreshed together after rendering.
         self.camera.update(0.0, force_recompute=True)
@@ -124,10 +132,14 @@ class IsaacArenaAdapter:
         return self.robot.data.joint_pos_limits[0, indices].detach().cpu().numpy().copy()
 
     def evaluate_task_geometry(self) -> dict[str, object]:
-        """Return a GT-isolated geometry verdict, never object state or learner input."""
-        from .task import evaluate_task_geometry
-
-        return evaluate_task_geometry(self.scene)
+        """Return a plugin-private GT verdict, never object state or learner input."""
+        if self._task_evaluator is None:
+            return {
+                "status": "error",
+                "geometry_success": None,
+                "error": "no task evaluator was injected",
+            }
+        return self._task_evaluator(self.scene)
 
     def reset_episode(self) -> RobotObservation:
         """Reset only at an episode boundary; attempts never call this."""

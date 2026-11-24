@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field as dataclass_field
+from dataclasses import asdict, dataclass, field as dataclass_field, is_dataclass
+from uuid import uuid4
 from itertools import count
 from typing import Any, Callable, Mapping, Sequence
 
@@ -80,30 +81,26 @@ class VlmAgent:
             pass
 
     def _public_value(self, value: Any) -> Any:
-        """Remove payload-shaped fields and bound display-only summaries."""
+        """Remove private request/media fields without truncating trace content."""
         redacted = {"prompt", "system", "messages", "context", "media", "data",
                     "image", "images", "credential", "credentials", "api_key", "token"}
 
-        def clean(item: Any, depth: int = 0) -> Any:
-            if depth >= 4:
-                return "…"
+        def clean(item: Any) -> Any:
+            if is_dataclass(item) and not isinstance(item, type):
+                return clean(asdict(item))
             if isinstance(item, Mapping):
                 rows = {}
-                for index, (key, child) in enumerate(item.items()):
-                    if index >= 24:
-                        rows["…"] = "truncated"
-                        break
+                for key, child in item.items():
                     name = str(key)
                     lowered = name.lower()
                     sensitive = (lowered in redacted or "credential" in lowered or "api_key" in lowered
                                  or lowered.endswith("token") or lowered == "authorization")
-                    rows[name] = "[redacted]" if sensitive else clean(child, depth + 1)
+                    rows[name] = "[redacted]" if sensitive else clean(child)
                 return rows
             if isinstance(item, (list, tuple)):
-                rows = [clean(child, depth + 1) for child in item[:24]]
-                return rows + (["…"] if len(item) > 24 else [])
+                return [clean(child) for child in item]
             if isinstance(item, str):
-                return item if len(item) <= 512 else item[:509] + "…"
+                return item
             if item is None or type(item) in {bool, int, float}:
                 return item
             return f"<{type(item).__name__}>"
@@ -145,24 +142,48 @@ class VlmAgent:
         )
         request_ids: list[str] = []
         usage: list[Mapping[str, Any]] = []
-        self._publish("role_start", role=role, public={"media_frames": len(images)})
+        source_context = self._source_context(context, media)
+        self._publish("role_start", role=role,
+                      public={"media_frames": len(images), "source_context": source_context})
 
         for round_index in count():
             if self._cancelled(cancel):
+                self._publish("request_cancelled", role=role,
+                              public={"reason": "cancelled before model request"})
                 return AgentResult("cancelled", None, "cancelled", tuple(request_ids), tuple(usage))
-            self._publish("request_start", role=role,
-                          public={"round": round_index, "allowed_tools": list(allowed)})
+            local_request_id = str(uuid4())
+            self._publish("request_start", role=role, request_id=local_request_id,
+                          public={"local_request_id": local_request_id, "round": round_index,
+                                  "allowed_tools": list(allowed), "source_context": source_context})
             try:
-                raw = self._client.complete(messages, tool_defs, cancel=cancel)
+                raw = self._client.complete(
+                    messages, tool_defs, cancel=cancel,
+                    public_event=lambda kind, public: self._publish(
+                        kind, role=role, request_id=local_request_id, public=public),
+                )
                 response = self._coerce_response(raw)
             except Exception as exc:  # adapter failures cannot become success
+                if self._cancelled(cancel):
+                    self._publish("request_cancelled", role=role, request_id=local_request_id,
+                                  public={"reason": "cancelled during model request"})
+                    return AgentResult("cancelled", None, "cancelled during model request", tuple(request_ids), tuple(usage))
+                self._publish("request_error", role=role, request_id=local_request_id,
+                              public={"error": type(exc).__name__})
                 return AgentResult("unknown", None, f"model client failed: {type(exc).__name__}", tuple(request_ids), tuple(usage))
             if self._cancelled(cancel):
+                self._publish("request_cancelled", role=role, request_id=local_request_id,
+                              public={"reason": "cancelled after model response"})
                 return AgentResult("cancelled", None, "cancelled after model response", tuple(request_ids), tuple(usage))
             if response.request_id:
                 request_ids.append(response.request_id)
-            self._publish("request_result", role=role, request_id=response.request_id,
-                          public={"round": round_index, "finish_reason": response.finish_reason,
+            self._publish("public_output", role=role, request_id=local_request_id,
+                          public={"local_request_id": local_request_id,
+                                  "provider_request_id": response.request_id,
+                                  "content": response.content})
+            self._publish("request_result", role=role, request_id=local_request_id,
+                          public={"local_request_id": local_request_id,
+                                  "provider_request_id": response.request_id,
+                                  "round": round_index, "finish_reason": response.finish_reason,
                                   "tool_call_count": len(response.tool_calls)})
             if response.usage:
                 usage.append(response.usage)
@@ -174,8 +195,10 @@ class VlmAgent:
                                  "provider_state": response.provider_state})
                 tool_images = []
                 for call in calls:
-                    self._publish("tool_call", role=role, request_id=response.request_id,
-                                  public={"call_id": call.call_id, "name": call.name,
+                    self._publish("tool_call", role=role, request_id=local_request_id,
+                                  public={"local_request_id": local_request_id,
+                                          "provider_request_id": response.request_id,
+                                          "call_id": call.call_id, "name": call.name,
                                           "arguments": call.arguments})
                     if call.name not in allowed:
                         return AgentResult("error", None, f"tool not allowed: {call.name}", tuple(request_ids), tuple(usage), fatal=True)
@@ -197,8 +220,10 @@ class VlmAgent:
                         return AgentResult("error", None, f"invalid or unauthorized tool result: {exc}",
                                            tuple(request_ids), tuple(usage), fatal=True)
                     messages.append({"role": "tool", "tool_call_id": call.call_id, "name": call.name, "content": result_text})
-                    self._publish("tool_result", role=role, request_id=response.request_id,
-                                  public={"call_id": call.call_id, "name": call.name,
+                    self._publish("tool_result", role=role, request_id=local_request_id,
+                                  public={"local_request_id": local_request_id,
+                                          "provider_request_id": response.request_id,
+                                          "call_id": call.call_id, "name": call.name,
                                           "summary": result.content if isinstance(result, ToolResult) else result})
                 if tool_images:
                     messages.append({"role": "user", "content": [
@@ -212,9 +237,33 @@ class VlmAgent:
                     output = compile_task(output, context)
             except (TypeError, ValueError, json.JSONDecodeError) as exc:
                 return AgentResult("unknown", None, f"invalid structured output: {exc}", tuple(request_ids), tuple(usage))
-            self._publish("validated_action", role=role,
-                          request_id=response.request_id, public=output)
+            self._publish("validated_action", role=role, request_id=local_request_id,
+                          public={"local_request_id": local_request_id,
+                                  "provider_request_id": response.request_id,
+                                  "output": output})
             return AgentResult("complete", output, "validated", tuple(request_ids), tuple(usage))
+
+    @staticmethod
+    def _source_context(context: Mapping[str, Any], media: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+        """Whitelist actual source identities/times without copying media or context."""
+        rows: list[dict[str, Any]] = []
+        frames = context.get("frames", ())
+        if isinstance(frames, Sequence) and not isinstance(frames, (str, bytes, bytearray)):
+            for frame in frames:
+                if not isinstance(frame, Mapping):
+                    continue
+                source = {key: frame[key] for key in
+                          ("source_id", "frame_id", "timestamp_s", "timestamp", "vision_index",
+                           "segment_id", "reference_id") if key in frame}
+                if source:
+                    rows.append(source)
+        for item in media:
+            if not isinstance(item, Mapping):
+                continue
+            source = {key: item[key] for key in ("scope", "frame_id", "timestamp_s") if key in item}
+            if source and source not in rows:
+                rows.append(source)
+        return rows
 
     def _validated_media(self, media: Sequence[Mapping[str, Any]]) -> list[dict]:
         import base64
@@ -319,11 +368,8 @@ class VlmAgent:
     def _validate_role_output(role: str, output: Mapping[str, Any]) -> None:
         if role == "task_compiler" and output.get("status") == "success":
             raise ValueError("task compiler must return a validated proposal, not success")
-        if role in {"slow_refiner", "slow"}:
-            allowed = {"status", "find_phrase", "done_phrase", "predicate_params", "reason", "evidence_ids"}
-            forbidden = set(output) - allowed
-            if forbidden:
-                raise ValueError(f"slow refiner fields not permitted: {sorted(forbidden)}")
+        # Task-scoped revision fields are validated by the revision parser against
+        # the selected task definition; core VLM plumbing has no fixed semantics.
         if role == "outcome_reviewer" and output.get("status") == "success" and not output.get("evidence_ids"):
             raise ValueError("outcome success must cite evidence")
 

@@ -19,6 +19,8 @@ class ModelPanelEntry:
     kind: str
     role: str | None = None
     request_id: str | None = None
+    task_id: str = ""
+    definition_digest: str = ""
     public: Any = None
 
 
@@ -49,19 +51,24 @@ class ModelOperationPanel:
     def update_status(self, state: Mapping[str, Any]) -> None:
         """Replace current execution state, without adding tick history or controls."""
         labels = (("episode", "Episode"), ("attempt", "Attempt"),
-                  ("spec_version", "Task version"), ("stage", "Stage"),
-                  ("reference_id", "Reference"), ("hand_stage", "Hands"),
+                  ("spec_version", "Task version"), ("task_id", "Task"),
+                  ("definition_digest", "Definition digest"), ("stage", "Stage"),
+                  ("reference_id", "Reference"), ("hand_stages", "Hands"),
                   ("tick", "Tick"))
         rows = []
         for key, label in labels:
             value = state.get(key)
             if value is None:
                 text = "unknown"
+            elif key == "hand_stages" and isinstance(value, Mapping):
+                text = ", ".join(f"{side}: {value.get(side, 'unknown')}" for side in ("left", "right"))[:160]
             elif type(value) in {str, int}:
                 text = str(value).replace("\n", " ").replace("\r", " ")[:160]
             else:
                 text = "unknown"
             rows.append(f"{label}: {text}")
+        if state.get("reference_waiting_for_continuation") is True:
+            rows.append("Reference complete; closed-loop waiting for model continuation")
         text = "\n".join(rows)
         if self._status.text != text:
             self._status.text = text
@@ -85,7 +92,10 @@ class ModelOperationPanel:
 
     @staticmethod
     def _format(entry: ModelPanelEntry) -> str:
-        tag = f"E{entry.episode} A{entry.attempt} V{entry.spec_version} S{entry.sequence} · {entry.order}"
+        task = entry.task_id or "unknown-task"
+        digest = entry.definition_digest[:12] if entry.definition_digest else "unknown-digest"
+        tag = (f"E{entry.episode} A{entry.attempt} V{entry.spec_version} S{entry.sequence} · {entry.order}"
+               f" · {task}@{digest}")
         subject = " · ".join(value for value in (entry.kind, entry.role, entry.request_id) if value)
         if entry.public is None:
             return f"{tag}\n{subject}"

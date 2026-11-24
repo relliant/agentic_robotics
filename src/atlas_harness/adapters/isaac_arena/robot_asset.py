@@ -50,6 +50,56 @@ def _schemas(prim):
     return list(value.GetAppliedItems()) if value else []
 
 
+def _is_empty_tip_marker(stage, link_path, joint_path, side):
+    """Reject source drift before excluding an explicitly empty fixed marker."""
+    from pxr import Usd, UsdGeom, UsdPhysics
+
+    expected = f"{side}_"
+    link, joint_prim = stage.GetPrimAtPath(link_path), stage.GetPrimAtPath(joint_path)
+    if not link or not joint_prim or not link.GetName().endswith("_tip_link"):
+        raise ValueError(f"missing expected empty tip marker: {link_path}")
+    if not link.GetName().startswith(expected) or joint_prim.GetName() != link.GetName().removesuffix("_link") + "_joint":
+        raise ValueError(f"unexpected tip marker naming: {link_path} / {joint_path}")
+    if not joint_prim.IsA(UsdPhysics.FixedJoint):
+        raise ValueError(f"tip marker must use fixed joint: {joint_path}")
+    joint = UsdPhysics.Joint(joint_prim)
+    if joint.GetBody1Rel().GetTargets() != [link_path]:
+        raise ValueError(f"tip marker fixed joint must target marker: {joint_path}")
+    expected_parent = link_path.GetParentPath().AppendChild(link.GetName().replace("_tip_link", "_distal_link"))
+    if joint.GetBody0Rel().GetTargets() != [expected_parent]:
+        raise ValueError(f"tip marker must have exactly its distal parent: {joint_path}")
+    # The legacy converted USD may carry RigidBody/Mass API and a converter-default
+    # diagonal inertia despite the empty URDF marker.  Those APIs are the defect being
+    # removed; only real authored mass/COM is evidence that a future donor changed.
+    physical = ("physics:mass", "physics:centerOfMass")
+    if any(link.GetAttribute(name).HasAuthoredValueOpinion() for name in physical):
+        raise ValueError(f"tip marker unexpectedly authors inertial data: {link_path}")
+    diagonal = link.GetAttribute("physics:diagonalInertia")
+    if diagonal.HasAuthoredValueOpinion():
+        import math
+        values = tuple(diagonal.Get())
+        # USD stores this converter default as float3, not Python float64.
+        if len(values) != 3 or any(not math.isclose(v, .0001, rel_tol=0, abs_tol=1e-11)
+                                   for v in values):
+            raise ValueError(f"tip marker unexpectedly has non-default inertia: {link_path}")
+    subtree = Usd.PrimRange(link, Usd.TraverseInstanceProxies())
+    if any(p.IsA(UsdGeom.Gprim) or p.HasAPI(UsdPhysics.CollisionAPI) for p in subtree):
+        raise ValueError(f"tip marker unexpectedly has geometry or collision API: {link_path}")
+    outgoing, incoming = [], []
+    for p in stage.Traverse():
+        if not p.IsA(UsdPhysics.Joint):
+            continue
+        candidate = UsdPhysics.Joint(p)
+        if link_path in candidate.GetBody0Rel().GetTargets():
+            outgoing.append(p)
+        if p.GetPath() != joint_path and link_path in candidate.GetBody1Rel().GetTargets():
+            incoming.append(p)
+    if outgoing:
+        raise ValueError(f"tip marker unexpectedly parents physical joints: {link_path}")
+    if incoming:
+        raise ValueError(f"tip marker has extra incoming physical joint: {link_path}")
+
+
 def _hand_topology(stage, hand):
     from pxr import UsdPhysics
 
@@ -57,31 +107,45 @@ def _hand_topology(stage, hand):
     joints = {p.GetPath(): UsdPhysics.Joint(p) for p in stage.Traverse()
               if p.IsA(UsdPhysics.Joint)}
     result = {}
+    fingers = ("thumb", "index", "middle", "ring", "pinky")
     for side, config in hand["hands"].items():
         base = root.AppendChild(config["mount"]["child_link"])
         wrist = root.AppendChild(config["mount"]["parent_link"])
-        links, selected = {base}, set()
+        all_links, all_joints = {base}, set()
         while True:
             added = set()
             for path, joint in joints.items():
                 parents, children = joint.GetBody0Rel().GetTargets(), joint.GetBody1Rel().GetTargets()
-                if len(parents) == len(children) == 1 and parents[0] in links:
-                    selected.add(path)
+                if len(parents) == len(children) == 1 and parents[0] in all_links:
+                    all_joints.add(path)
                     added.add(children[0])
-            if added <= links:
+            if added <= all_links:
                 break
-            links.update(added)
+            all_links.update(added)
         mounts = [path for path, j in joints.items()
                   if j.GetBody0Rel().GetTargets() == [wrist]
                   and j.GetBody1Rel().GetTargets() == [base]]
         if len(mounts) != 1 or not stage.GetPrimAtPath(mounts[0]).IsA(UsdPhysics.FixedJoint):
             raise ValueError(f"{side} hand requires one fixed wrist mount")
-        selected.add(mounts[0])
-        if len(links) != 22 or any(not stage.GetPrimAtPath(p) for p in links):
+        all_joints.add(mounts[0])
+        if len(all_links) != 22 or any(not stage.GetPrimAtPath(p) for p in all_links):
             raise ValueError(f"{side} Revo2 donor must contain all 22 hand links")
-        if any(not p.name.startswith(side + "_") for p in links):
+        if any(not p.name.startswith(side + "_") for p in all_links):
             raise ValueError(f"{side} hand topology includes another robot branch")
-        result[side] = (base, wrist, links, selected, mounts[0])
+        markers = {root.AppendChild(f"{side}_{finger}_tip_link") for finger in fingers}
+        marker_joint_names = {f"{side}_{finger}_tip_joint" for finger in fingers}
+        marker_joints = {path for path in all_joints if path.name in marker_joint_names}
+        if (not markers <= all_links or len(marker_joints) != len(fingers)
+                or {path.name for path in marker_joints} != marker_joint_names):
+            raise ValueError(f"{side} hand is missing an expected tip marker topology")
+        marker_joint_by_name = {path.name: path for path in marker_joints}
+        for link in sorted(markers):
+            joint = marker_joint_by_name[link.name.removesuffix("_link") + "_joint"]
+            _is_empty_tip_marker(stage, link, joint, side)
+        links, selected = all_links - markers, all_joints - marker_joints
+        if len(links) != 17 or len(selected) != 17:
+            raise ValueError(f"{side} marker exclusion must retain 17 links/joints")
+        result[side] = (base, wrist, links, selected, mounts[0], markers, marker_joints)
     return result
 
 
@@ -196,7 +260,7 @@ def _validate_graft(stage, official, donor, topology, mapping, body, hand):
         if any(p.HasAPI(UsdPhysics.CollisionAPI) for p in Usd.PrimRange(ankle, Usd.TraverseInstanceProxies())):
             raise ValueError("old ankle-pitch collider entered the composed body")
     cache = UsdGeom.XformCache()
-    for side, (_, _, links, joints, mount) in topology.items():
+    for side, (_, _, links, joints, mount, markers, marker_joints) in topology.items():
         for path in links:
             source = donor.GetPrimAtPath(path)
             target = stage.GetPrimAtPath(mapping[path])
@@ -242,6 +306,20 @@ def _validate_graft(stage, official, donor, topology, mapping, body, hand):
             expected = [root.AppendPath(f"joints/{side}_{relation['parent']}")]
             if prim.GetRelationship(prefix + "referenceJoint").GetTargets() != expected:
                 raise ValueError(f"mimic leader mismatch: {path}")
+    excluded_links = {root.AppendPath(f"pelvis/{source_path.name}")
+                      for values in topology.values() for source_path in values[5]}
+    excluded_joints = {root.AppendPath(f"joints/{source_path.name}")
+                       for values in topology.values() for source_path in values[6]}
+    for target_path in excluded_links | excluded_joints:
+        if stage.GetObjectAtPath(target_path):
+            raise ValueError(f"excluded marker leaked into composed stage: {target_path}")
+    container = stage.GetPrimAtPath(root.AppendChild("pelvis"))
+    for relation_name, excluded in (("isaac:physics:robotLinks", excluded_links),
+                                    ("isaac:physics:robotJoints", excluded_joints)):
+        relation = container.GetRelationship(relation_name)
+        targets = relation.GetTargets() if relation else []
+        if excluded & set(targets):
+            raise ValueError(f"excluded marker remains in {relation_name}")
     if sum(any(s.startswith("PhysxMimicJointAPI:") for s in _schemas(p)) for p in prims) != 10:
         raise ValueError("composed robot must retain ten native mimic joints")
     for prim in prims:
@@ -352,7 +430,7 @@ def compose_scaletrack_revo2_after_app_launch(
 
     source_cache, target_cache = UsdGeom.XformCache(), UsdGeom.XformCache()
     parent_world = target_cache.GetLocalToWorldTransform(stage.GetPrimAtPath(root.AppendChild("pelvis")))
-    for side, (base, wrist, side_links, _, mount) in topology.items():
+    for side, (base, wrist, side_links, _, mount, _, _) in topology.items():
         matrix = _mount_matrix(hand["hands"][side]["mount"])
         new_base = matrix * target_cache.GetLocalToWorldTransform(stage.GetPrimAtPath(mapping[wrist]))
         old_base_inverse = source_cache.GetLocalToWorldTransform(flat.GetPrimAtPath(base)).GetInverse()

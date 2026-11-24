@@ -72,7 +72,8 @@ class TrackingLoop:
         self.pending = deque(maxlen=pending_capacity)
         self.observation = None
         self.attempt_id = 0
-        self.pickup_index = 0
+        self.attempt_kind = ""
+        self.attempt_index = 0
         self.dropped_transitions = 0
         self._active_attempt = False
         self._control_fault = False
@@ -193,14 +194,14 @@ class TrackingLoop:
                                      fk=self.startup_fk, config=self.startup_entry,
                                      joint_position_limits=limits)
 
-    def begin_attempt(self, attempt_id: int, *, pickup_index: int) -> None:
+    def begin_attempt(self, attempt_id: int, *, attempt_kind: str, attempt_index: int) -> None:
         if self.observation is None:
             raise RuntimeError("start_episode must precede attempts")
         if self._active_attempt or self.pending:
             raise RuntimeError("finish the previous attempt first")
-        if attempt_id < 0 or pickup_index < 0:
-            raise ValueError("attempt and zero-based pickup index must be nonnegative")
-        self.attempt_id, self.pickup_index = attempt_id, pickup_index
+        if attempt_id < 0 or attempt_index < 0 or not isinstance(attempt_kind, str) or not attempt_kind:
+            raise ValueError("attempt identity must be nonnegative with a nonempty kind")
+        self.attempt_id, self.attempt_kind, self.attempt_index = attempt_id, attempt_kind, attempt_index
         self.actor.begin_attempt(self.worker.snapshot())
         self._active_attempt = True
 
@@ -217,7 +218,7 @@ class TrackingLoop:
             self.pending.popleft()
         self._active_attempt = False
 
-    def absorb_pickup_residual(self) -> None:
+    def absorb_adaptation_residual(self) -> None:
         """Transfer bias ownership without changing the current wrist command."""
         residual = self.actor.residual.detach().cpu().numpy().reshape(2, 3)
         if not np.any(residual):
@@ -231,24 +232,25 @@ class TrackingLoop:
 
     def release_reference_bias(self, *, duration_ticks: int) -> None:
         """Absorb the residual and smoothly remove its reference-space bias."""
-        self.absorb_pickup_residual()
+        self.absorb_adaptation_residual()
         self.bias.release(tick=self.tick_index, duration_ticks=duration_ticks,
                           max_step_m=self.actor.config.residual_rate_limit)
 
-    def tick(self, *, phase: str, hand_stage: str):
+    def tick(self, *, adaptation_enabled: bool, hand_stages: Mapping[str, str]):
         from atlas_harness.adapters.scalebfm.types import FutureReference
         if self.observation is None:
             raise RuntimeError("start_episode must precede physical control")
         if self.observation.fell or self._control_fault:
             raise RuntimeError("fallen/faulted episode cannot continue tracking")
         self._initial_reference_pending = False
-        adaptation = phase in {"pickup_reach", "pickup_hold"}
+        if set(hand_stages) != {"left", "right"} or any(not isinstance(stage, str) or not stage for stage in hand_stages.values()):
+            raise ValueError("hand_stages must provide nonempty left and right commands")
+        adaptation = bool(adaptation_enabled) and not self.references.waiting_for_continuation
         if adaptation and not self._active_attempt:
-            raise RuntimeError("pickup adaptation requires an active attempt")
+            raise RuntimeError("residual adaptation requires an active attempt")
         window = self.references.future(6)
         if len(window) != 6:
-            from atlas_harness.core.reference_manager import ReferenceExhausted
-            raise ReferenceExhausted("official reference ended without a model-selected continuation")
+            raise RuntimeError("reference manager must provide a complete six-frame control window")
         motion = self.references.motion
         names = tuple(self.tracker.body_names)
         if set(motion.body_names) != set(names) or len(motion.body_names) != len(names):
@@ -259,7 +261,7 @@ class TrackingLoop:
         root_index = names.index(str(motion.metadata.get("root_body", "pelvis")))
         wrist_indices = [names.index(name) for name in self._wrist_names]
         if not adaptation:
-            self.absorb_pickup_residual()
+            self.absorb_adaptation_residual()
         clocks = self.tick_index + np.arange(6)
         offsets = (self.bias.world_offsets(rotations[:, root_index], clocks)
                    + self.planned_offset.world_offsets(rotations[:, root_index], clocks))
@@ -271,21 +273,21 @@ class TrackingLoop:
         n = self.torch.as_tensor(nominal, dtype=self.torch.float32)
         control = None
         if adaptation:
-            control = self.actor.command(c, n, attempt_index=self.pickup_index, phase=phase,
-                                         exploration_enabled=True)
+            control = self.actor.command(c, n, attempt_index=self.attempt_index,
+                                         adaptation_enabled=True, exploration_enabled=True)
             residual = control.u.detach().cpu().numpy().reshape(2, 3)
             for idx, delta in zip(wrist_indices, residual):
                 positions[:, idx] += delta
-        # Walking/open-hand stages do not inherit the pickup spacing projection
-        # or random exploration. Existing edits travel in the reference root frame.
+        # Non-adaptation execution does not inherit residual projection or random
+        # exploration. Existing edits travel in the reference root frame.
         commanded = nominal if control is None else control.x.detach().cpu().numpy()
         future = FutureReference(self.torch.as_tensor(positions, dtype=self.torch.float32).unsqueeze(0),
                                  self.torch.as_tensor(rotations, dtype=self.torch.float32).unsqueeze(0), names)
         try:
             output = self.tracker.act(self._state(self.observation), future)
             targets = dict(zip(output.joint_names, output.q_target[0].detach().cpu().tolist()))
-            for hand in self.hands.values():
-                hand.set_stage(hand_stage)
+            for side, hand in self.hands.items():
+                hand.set_stage(hand_stages[side])
                 hand_targets = hand.step().all_revolute_joints
                 if set(hand_targets) & set(targets):
                     raise ValueError("body and hand joint targets overlap")
@@ -300,7 +302,7 @@ class TrackingLoop:
             if len(self.pending) == self.pending.maxlen:
                 self.dropped_transitions += 1
             self.pending.append((c, n, control, self.torch.as_tensor(self._tcp(following), dtype=self.torch.float32),
-                                 phase, self.tick_index))
+                                 self.attempt_kind, self.tick_index))
         self.observation = following
         self._last_commanded_tcp = commanded.copy()
         self.references.tick()

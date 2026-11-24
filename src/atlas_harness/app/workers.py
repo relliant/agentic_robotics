@@ -6,7 +6,11 @@ import math
 import multiprocessing as mp
 from queue import Empty, Full
 import time
+from pathlib import Path
+from uuid import uuid4
 from typing import Any, Callable, Mapping
+
+from .model_trace import PublicTraceWriter, TraceIdentity
 
 
 @dataclass(frozen=True)
@@ -15,6 +19,8 @@ class WorkTag:
     attempt: int
     spec_version: int
     sequence: int
+    task_id: str = ""
+    definition_digest: str = ""
 
 
 class NonRetryableWorkError(RuntimeError):
@@ -39,6 +45,7 @@ class WorkProgress:
     role: str | None = None
     request_id: str | None = None
     public: Any = None
+    event_id: str | None = None
 
 
 def _public_snapshot(value: Any, depth: int = 0) -> Any:
@@ -69,9 +76,11 @@ def _public_snapshot(value: Any, depth: int = 0) -> Any:
     return f"<{type(value).__name__}>"
 
 
-def _run(factory: Callable, options: dict, requests, results, progress, stop) -> None:
+def _run(factory: Callable, options: dict, requests, results, progress, stop,
+         trace_output: str | None = None) -> None:
     active_tag: WorkTag | None = None
     progress_order = 0
+    trace: PublicTraceWriter | None = None
     try:
         handler = factory(**options)
         set_cancel = getattr(handler, "set_cancel_event", None)
@@ -84,10 +93,15 @@ def _run(factory: Callable, options: dict, requests, results, progress, stop) ->
                 nonlocal progress_order
                 if active_tag is None:
                     return
+                event_id = None
+                if trace is not None:
+                    event_id = trace.emit(str(kind), role=role, request_id=request_id,
+                                          sequence=active_tag.sequence, public=public)
+                event_id = event_id or f"worker-unarchived:{uuid4().hex}"
                 event = WorkProgress(active_tag, progress_order, str(kind)[:64],
                                      None if role is None else str(role)[:128],
                                      None if request_id is None else str(request_id)[:256],
-                                     _public_snapshot(public))
+                                     _public_snapshot(public), event_id)
                 progress_order += 1
                 try:
                     progress.put_nowait(event)
@@ -106,6 +120,15 @@ def _run(factory: Callable, options: dict, requests, results, progress, stop) ->
                 continue
             active_tag = tag
             progress_order = 0
+            trace = None
+            if trace_output:
+                trace_dir = Path(trace_output)
+                archive_id = uuid4().hex
+                trace = PublicTraceWriter(
+                    trace_dir / f"worker-e{tag.episode}-a{tag.attempt}-s{tag.sequence}-{archive_id}.jsonl",
+                    TraceIdentity(tag.task_id, tag.definition_digest, tag.episode, tag.attempt, tag.spec_version),
+                    f"worker:{archive_id}",
+                )
             if deadline is not None and time.monotonic() > deadline:
                 result = WorkResult(tag, error="expired before worker execution")
             else:
@@ -117,6 +140,11 @@ def _run(factory: Callable, options: dict, requests, results, progress, stop) ->
                 except Exception as exc:
                     result = WorkResult(tag, error=f"{type(exc).__name__}: {exc}",
                                         fatal=isinstance(exc, NonRetryableWorkError))
+            if trace is not None:
+                trace.emit("worker_result", sequence=tag.sequence,
+                           public={"error": result.error, "fatal": result.fatal})
+                trace.close(complete=not stop.is_set(), error=None if result.error is None else RuntimeError(result.error))
+                trace = None
             while not stop.is_set():
                 try:
                     results.put(result, timeout=.1)
@@ -125,6 +153,8 @@ def _run(factory: Callable, options: dict, requests, results, progress, stop) ->
                     continue
             active_tag = None
     finally:
+        if trace is not None:
+            trace.close(complete=False, error=RuntimeError("worker stopped before trace finalization"))
         close = getattr(handler, "close", None)
         if close is not None:
             close()
@@ -138,7 +168,8 @@ class BackgroundWorker:
     request receives a tagged error on that poll; later use fails closed.
     """
 
-    def __init__(self, factory: Callable, *, options: dict | None = None, capacity: int = 2):
+    def __init__(self, factory: Callable, *, options: dict | None = None, capacity: int = 2,
+                 trace_output: str | Path | None = None):
         if isinstance(capacity, bool) or not isinstance(capacity, int) or capacity < 1:
             raise ValueError("worker queue capacity must be positive")
         context = mp.get_context("spawn")
@@ -150,7 +181,8 @@ class BackgroundWorker:
         self.progress = context.Queue(maxsize=self.progress_capacity)
         self.stop_event = context.Event()
         self.process = context.Process(target=_run, args=(factory, options or {}, self.requests,
-                                                         self.results, self.progress, self.stop_event), daemon=True)
+                                                         self.results, self.progress, self.stop_event,
+                                                         None if trace_output is None else str(trace_output)), daemon=True)
         self._inflight: dict[WorkTag, float | None] = {}
         self._failed: str | None = None
         self._closed = False
@@ -160,8 +192,9 @@ class BackgroundWorker:
     def _validate_tag(tag: WorkTag) -> None:
         if (not isinstance(tag, WorkTag)
                 or any(isinstance(value, bool) or not isinstance(value, int) or value < 0
-                       for value in (tag.episode, tag.attempt, tag.spec_version, tag.sequence))):
-            raise ValueError("work tag fields must be non-negative integers")
+                       for value in (tag.episode, tag.attempt, tag.spec_version, tag.sequence))
+                or not isinstance(tag.task_id, str) or not isinstance(tag.definition_digest, str)):
+            raise ValueError("work tag numeric fields must be non-negative integers and task identity strings")
 
     def submit(self, tag: WorkTag, payload: Any, *, timeout: float | None) -> bool:
         self._validate_tag(tag)
@@ -190,7 +223,8 @@ class BackgroundWorker:
             # and escalation after the handler has been stopped here.
             self.process.terminate()
 
-    def poll(self, *, episode: int, attempt: int, spec_version: int) -> list[WorkResult]:
+    def poll(self, *, episode: int, attempt: int, spec_version: int, task_id: str = "",
+             definition_digest: str = "") -> list[WorkResult]:
         if self._closed:
             raise RuntimeError("worker is closed")
         if self._failed is not None:
@@ -229,24 +263,28 @@ class BackgroundWorker:
                 received.append(WorkResult(tag, error=error))
 
         ready = [result for result in received
-                 if (result.tag.episode, result.tag.attempt, result.tag.spec_version)
-                 == (episode, attempt, spec_version)]
+                 if (result.tag.episode, result.tag.attempt, result.tag.spec_version,
+                     result.tag.task_id, result.tag.definition_digest)
+                 == (episode, attempt, spec_version, task_id, definition_digest)]
         if not self.process.is_alive() and not self.stop_event.is_set():
             self._failed = f"worker exited with code {self.process.exitcode}"
             raise RuntimeError(self._failed)
         return ready
 
     def drain_progress(self, *, episode: int | None = None, attempt: int | None = None,
-                       spec_version: int | None = None) -> list[WorkProgress]:
+                       spec_version: int | None = None, task_id: str | None = None,
+                       definition_digest: str | None = None) -> list[WorkProgress]:
         """Drain currently available public activity without waiting.
 
         Optional context fields filter stale activity. Progress is observational:
         missing or dropped events never change request/result behavior.
         """
-        filters = (episode, attempt, spec_version)
+        filters = (episode, attempt, spec_version, task_id, definition_digest)
         if any(value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 0)
-               for value in filters):
-            raise ValueError("progress filters must be non-negative integers")
+               for value in filters[:3]):
+            raise ValueError("numeric progress filters must be non-negative integers")
+        if any(value is not None and not isinstance(value, str) for value in filters[3:]):
+            raise ValueError("task progress filters must be strings")
         events: list[WorkProgress] = []
         # A concurrent producer may refill continuously. Never let visualization
         # monopolize a control tick: inspect at most one queue capacity per call.
@@ -259,7 +297,8 @@ class BackgroundWorker:
                 break
             if not isinstance(event, WorkProgress):
                 continue
-            context = (event.tag.episode, event.tag.attempt, event.tag.spec_version)
+            context = (event.tag.episode, event.tag.attempt, event.tag.spec_version,
+                       event.tag.task_id, event.tag.definition_digest)
             if all(expected is None or actual == expected
                    for actual, expected in zip(context, filters)):
                 events.append(event)

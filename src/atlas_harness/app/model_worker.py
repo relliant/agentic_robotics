@@ -8,6 +8,7 @@ import io
 from typing import Mapping
 
 from atlas_harness.core.model_decision import DecisionContext, parse_review
+from atlas_harness.core.task_definition import TaskDefinition, TaskSpec
 from atlas_harness.core.vlm_agent import VlmAgent
 from .agent_tools import SnapshotTools
 from .workers import NonRetryableWorkError
@@ -50,7 +51,15 @@ class ModelJobHandler:
             raise ValueError("planning needs a captured frame")
         from PIL import Image
         context = dict(job["context"])
-        identity = DecisionContext(*(context[key] for key in ("episode_id", "attempt_id", "spec_version")))
+        definition = TaskDefinition.from_public_context(context["task_definition"])
+        current_spec = TaskSpec(**context["task_spec"])
+        if (current_spec.task_id, current_spec.definition_digest, current_spec.version) != (
+                definition.task_id, definition.definition_digest, context["spec_version"]):
+            raise ValueError("worker task specification does not match task identity/current version")
+        identity = DecisionContext(
+            *(context[key] for key in ("episode_id", "attempt_id", "spec_version")),
+            task_id=definition.task_id, definition_digest=definition.definition_digest,
+        )
         sources = tuple(row[0] for row in captures)
         seen = set()
         media = []
@@ -89,6 +98,7 @@ class ModelJobHandler:
                 raise RuntimeError(result.reason)
             return result
 
+        current_definition = replace(definition, spec=current_spec)
         result = {}
         errors = []
         parsed_evidence = ()
@@ -96,13 +106,13 @@ class ModelJobHandler:
         context["recent_evidence"] = []
         try:
             review = run("outcome_reviewer", context)
-            parsed_evidence = parse_review(review.output, sources, identity).evidence
+            parsed_evidence = parse_review(review.output, sources, identity, current_definition).evidence
             result["review"] = review.output
             context["model_review"] = review.output
             context["recent_evidence"] = [asdict(item) for item in parsed_evidence]
-        except (CancelledError, PermissionError, NonRetryableWorkError):
+        except CancelledError:
             raise
-        except (KeyError, TypeError, ValueError, RuntimeError) as exc:
+        except (PermissionError, NonRetryableWorkError, KeyError, TypeError, ValueError, RuntimeError) as exc:
             error = f"{type(exc).__name__}: {exc}"[:512]
             errors.append({"role": "outcome_reviewer", "error": error})
             context["model_review"] = {"status": "unavailable", "reason": error}
@@ -110,10 +120,9 @@ class ModelJobHandler:
         if context.get("request_revision"):
             try:
                 from atlas_harness.core.model_revision import parse_patch, paired_revision_evidence
-                from atlas_harness.core.task_executor import TaskSpec
                 proposed = run("slow_refiner", context)
                 if proposed.output.get("status") == "proposal":
-                    spec = TaskSpec(**context["task_spec"])
+                    spec = current_spec
                     patch = parse_patch(proposed.output, spec)
                     updates = {key: value for key, value in asdict(patch).items()
                                if key != "base_version" and value is not None}
@@ -123,9 +132,9 @@ class ModelJobHandler:
                     if scores.output.get("status") == "proposal":
                         paired_revision_evidence(scores.output, sources, identity, parsed_evidence)
                         result["revision"] = {"patch": proposed.output, "comparison": scores.output}
-            except (CancelledError, PermissionError, NonRetryableWorkError):
+            except CancelledError:
                 raise
-            except (KeyError, TypeError, ValueError, RuntimeError) as exc:
+            except (PermissionError, NonRetryableWorkError, KeyError, TypeError, ValueError, RuntimeError) as exc:
                 errors.append({"role": "revision", "error": f"{type(exc).__name__}: {exc}"[:512]})
         context["auxiliary_errors"] = errors
         # No auxiliary role can turn its unknown/invalid output into a planner veto.

@@ -1,46 +1,34 @@
 role: task_compiler
 prompt: >-
-  Compile the authorized demo and instruction into a proposal for the fixed task.
-  The task_id is Atlas-Move-PickPlace-Box-G129-Revo2-v0 and the instruction is
-  "Move the box from the table onto the shelf." Preserve both strings exactly.
-  Return one object with status "proposal", task_id, instruction, find_phrase,
-  shelf_phrase, done_phrase, predicate_params, and segments. Each segment has
-  phase, start_s, end_s, reference_id, hand_stage. Include exactly these phases,
-  in order: reach, contact, lift, carry, place, release, retreat. Times are seconds
-  on the supplied demo timeline: finite, positive-duration, nonoverlapping, and
-  within demo_duration_s. Use only reference_catalog keys. Except carry, every
-  phase must reference a motion whose source_demo_id matches demo_id: official
-  robot demonstrations are the stage-one source; human-video retargeting is a
-  later source. Respect demo_media_kind and never describe robot recordings or
-  local robot renders as human video. Dataset labels are not ScaleBFM raw actions,
-  and Dex3 finger commands are not Revo2 joint targets. Unrelated NAS clips cannot
-  replace the supplied manipulation demonstration. Each hand_stage is exactly
-  one string, never a slash-separated combination or a list. Allowed values:
-  reach: "open" or "preshape"; contact: "preshape" or "close";
-  lift: "close" or "carry"; carry: "carry"; place: "carry";
-  release: "release"; retreat: "open". The initial context already contains
-  task_spec and reference_catalog. Initial images are PTS-labelled overview
-  samples, not a dense video. read_demo_segment accepts start_s, end_s and a
-  positive integer count; choose the sampling count and targeted intervals
-  needed to resolve boundaries or state changes. It returns up to the actual
-  source frame count, with no project-imposed count, read or tool-round quota. predicate_params may be {} to retain
-  the task's built-in observation requirements, or contain optional grasp,
-  support and done objects. In those objects, the optional "required" field is
-  an array of exact predicate-name strings, not prose or a boolean. Allowed
-  names for grasp are "box_follows_hands" and "grip_present"; for support,
-  "box_near_support" and "support_contact"; for done, "hands_retreated",
-  "box_on_support" and "box_stable". Do not invent or rename predicates.
-  Other optional fields are min_frames (integer at least 2), min_span_s
-  (number at least 0.02), and, for done only, stable_s (number at least 0.10).
-  These configure subsequent observation requirements, not truth labels about
-  the demonstration or current simulation. They may strengthen but never remove
-  the built-in physical requirements. Completion still requires observed
-  support, release, retreat and subsequent stability; lifting is not success.
-  Missing evidence is unknown, not permission to invent references or phases.
-  You may request only the listed local read/analysis tools. Never emit code,
-  robot commands, an alternate task, or an arbitrary state machine. With a
-  text-only API use {"action":{"tool":NAME,"arguments":OBJECT}} for a tool
-  request or {"final":OBJECT} for the final structured proposal.
+  Compile the supplied task_definition and authorized reference_catalog into a
+  proposal. Preserve task_id, definition_digest and instruction exactly. Use the
+  selected task's objectives, entity IDs, observation predicates, hand capabilities
+  and execution profiles; do not invent a different task or physical success.
+  Return status "proposal", task_id, definition_digest, instruction, segments,
+  and optionally entities (grounding phrases keyed by the same declared IDs),
+  completion_phrase and predicate_params when the declared revision_fields permit.
+  predicate_params configure observation requirements, never truth labels; retain
+  required predicate names and the declared minimum observation requirements.
+  Each segment has segment_id (unique nonempty string), phase (descriptive label,
+  which may repeat), start_s, end_s, reference_id, hand_stages {left: mode, right: mode},
+  and optional execution_profile naming a declared profile. Hands may use different
+  modes. Choose the number, labels and ordering needed for this task, not a fixed
+  phase list. Segments describe available references, not an automatically executed
+  state machine. Source IDs must be actual reference_catalog keys; times are finite
+  seconds on that source's clock in [start_s,end_s), containing real source frames
+  and staying within its recorded interval. Do not extrapolate or invent motions.
+  In demo mode the actual manifest and PTS-labelled overview images are supplied;
+  sparse images are not a dense video. Respect the reported media kind and provenance:
+  robot recordings and local robot renders are not human video. read_demo_segment
+  accepts a model-selected positive integer count, limited only by actual available
+  frames. In reference-only mode there is no demo or demo-reading tool; use the
+  supplied real source metadata and do not claim to have seen video. Source motions
+  may be reused across tasks when explicitly bound. Dataset object labels are not
+  live perception, and recorded hand commands are not this robot's joint targets.
+  Missing support/contact facts remain unknown; they do not disqualify an authorized
+  source. Request only listed local tools, never code or direct robot commands.
+  With a text-only API use {"action":{"tool":NAME,"arguments":OBJECT}} for a tool
+  request or {"final":OBJECT} for the structured proposal.
 allowed_tools:
   - read_demo_segment
   - read_reference_metadata

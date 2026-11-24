@@ -1,128 +1,142 @@
-"""Strict compiler for the fixed box-task identity and demo timeline."""
+"""Validate model-selected segments against an explicit task and real sources."""
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Mapping, Sequence
 
-from .task_executor import TaskSpec
-
-TASK_ID = "Atlas-Move-PickPlace-Box-G129-Revo2-v0"
-TASK_INSTRUCTION = "Move the box from the table onto the shelf."
-PHASES = ("reach", "contact", "lift", "carry", "place", "release", "retreat")
-_HAND_STAGES = {
-    "reach": frozenset({"open", "preshape"}),
-    "contact": frozenset({"preshape", "close"}),
-    "lift": frozenset({"close", "carry"}),
-    "carry": frozenset({"carry"}),
-    "place": frozenset({"carry"}),
-    "release": frozenset({"release"}),
-    "retreat": frozenset({"open"}),
-}
+from .task_definition import TaskDefinition, TaskSpec, hand_commands, nonempty
 
 
 @dataclass(frozen=True)
 class TaskSegment:
+    segment_id: str
     phase: str
     start_s: float
     end_s: float
     reference_id: str
-    hand_stage: str
+    hand_stages: Mapping[str, str]
+    execution_profile: str = "tracking"
+
+    @property
+    def hand_stage(self) -> str | None:
+        """Historical bilateral display value; never broadcasts asymmetric commands."""
+        left, right = self.hand_stages["left"], self.hand_stages["right"]
+        return left if left == right else None
 
 
 @dataclass(frozen=True)
 class CompiledTask:
     task_spec: TaskSpec
     instruction: str
-    demo_id: str
-    demo_duration_s: float
+    demo_id: str | None
+    demo_duration_s: float | None
     segments: tuple[TaskSegment, ...]
+    definition: TaskDefinition
 
 
 def reference_matches_segment(reference_id: str, metadata: Mapping[str, Any],
-                              segment: TaskSegment, demo_id: str) -> bool:
-    """Accept the named phase clip or a cut of its compiled source, not another cut."""
-    if (metadata.get("source_demo_id") != demo_id or metadata.get("demo_phase") != segment.phase
-            or segment.reference_id not in {reference_id, metadata.get("source_reference_id", reference_id)}):
+                              segment: TaskSegment, demo_id: str | None = None) -> bool:
+    """Match the actual source interval and unique segment identity, not a stage enum."""
+    del demo_id  # Sources need not come from a single demonstration.
+    if segment.reference_id not in {reference_id, metadata.get("source_reference_id", reference_id)}:
+        return False
+    if metadata.get("segment_id", segment.segment_id) != segment.segment_id:
         return False
     interval = metadata.get("source_interval_s")
-    if interval is None:
-        return True  # Older explicitly authored phase references have no cut record.
     return (isinstance(interval, (tuple, list)) and len(interval) == 2
             and all(type(value) in (int, float) and math.isfinite(value) for value in interval)
             and abs(interval[0] - segment.start_s) <= 1e-8 and abs(interval[1] - segment.end_s) <= 1e-8)
 
 
-def compile_task(output: Mapping[str, Any], context: Mapping[str, Any]) -> CompiledTask:
-    """Validate model output against caller-provided demo/reference facts."""
-    demo_id = context.get("demo_id")
-    duration = context.get("demo_duration_s")
-    catalog = context.get("reference_catalog")
-    if not isinstance(demo_id, str) or not demo_id:
-        raise ValueError("context requires demo_id")
-    if not isinstance(duration, (int, float)) or isinstance(duration, bool) or not math.isfinite(duration) or duration <= 0:
-        raise ValueError("context requires finite positive demo_duration_s")
-    if not isinstance(catalog, Mapping) or not catalog:
-        raise ValueError("context requires reference_catalog keyed by reference ID with provenance")
-    reference_ids = frozenset(catalog)
-    if any(not isinstance(key, str) or not isinstance(value, Mapping) for key, value in catalog.items()):
-        raise ValueError("reference catalog entries must be ID-to-metadata mappings")
-
+def _legacy_box_proposal(output: Mapping, definition: TaskDefinition) -> dict:
+    """Normalize the explicitly selected historical box proposal at one boundary."""
+    if not definition.legacy_box:
+        raise ValueError("legacy proposal requires the explicit box compatibility definition")
     allowed = {"status", "task_id", "instruction", "find_phrase", "shelf_phrase", "done_phrase", "predicate_params", "segments"}
     if set(output) - allowed:
-        raise ValueError("task compiler returned unsupported fields")
-    if output.get("status") != "proposal":
-        raise ValueError("task compiler must return a proposal")
-    if output.get("task_id") != TASK_ID or output.get("instruction") != TASK_INSTRUCTION:
+        raise ValueError("unsupported legacy box proposal fields")
+    result = {key: output[key] for key in ("status", "task_id", "instruction", "segments")}
+    result.update(definition_digest=definition.definition_digest,
+                  entities={"box": output.get("find_phrase"), "shelf": output.get("shelf_phrase")},
+                  completion_phrase=output.get("done_phrase"), predicate_params=output.get("predicate_params", {}))
+    result["segments"] = []
+    for index, segment in enumerate(output["segments"]):
+        if not isinstance(segment, Mapping) or set(segment) != {"phase", "start_s", "end_s", "reference_id", "hand_stage"}:
+            raise ValueError("legacy segment schema mismatch")
+        row = {key: value for key, value in segment.items() if key != "hand_stage"}
+        row["segment_id"] = f"legacy_{index}_{segment['phase']}"
+        row["hand_stages"] = hand_commands(segment["hand_stage"], definition.hand_modes, legacy_scalar=True)
+        result["segments"].append(row)
+    return result
+
+
+def compile_task(output: Mapping[str, Any], context: Mapping[str, Any]) -> CompiledTask:
+    """No fixed phase count/order, support admission, or fabricated demo timelines."""
+    definition = TaskDefinition.from_public_context(context["task_definition"])
+    catalog = context.get("reference_catalog")
+    if not isinstance(catalog, Mapping) or not catalog:
+        raise ValueError("context requires actual reference metadata keyed by source ID")
+    demo_id, duration = context.get("demo_id"), context.get("demo_duration_s")
+    if demo_id is not None:
+        nonempty(demo_id, "demo_id")
+        if type(duration) not in (int, float) or not math.isfinite(duration) or duration <= 0:
+            raise ValueError("demo requires finite positive duration")
+    elif duration is not None:
+        raise ValueError("reference-only compilation has no demo duration")
+    if not isinstance(output, Mapping):
+        raise ValueError("task compiler proposal must be a mapping")
+    if "find_phrase" in output:
+        output = _legacy_box_proposal(output, definition)
+    required = {"status", "task_id", "definition_digest", "instruction", "segments"}
+    optional = {"entities", "completion_phrase", "predicate_params"}
+    if not isinstance(output, Mapping) or not required <= set(output) or set(output) - required - optional:
+        raise ValueError("task compiler proposal schema mismatch")
+    if output["status"] != "proposal":
+        raise ValueError("task compiler must return a proposal, not physical success")
+    if (output["task_id"], output["definition_digest"], output["instruction"]) != (
+            definition.task_id, definition.definition_digest, definition.instruction):
         raise ValueError("task identity or instruction changed")
-    phrases = [output.get(name) for name in ("find_phrase", "shelf_phrase", "done_phrase")]
-    if any(not isinstance(value, str) or not value.strip() for value in phrases):
-        raise ValueError("task phrases must be non-empty strings")
-    predicate_params = output.get("predicate_params", {})
-    if not isinstance(predicate_params, Mapping):
-        raise ValueError("predicate_params must be an object")
-    raw_segments = output.get("segments")
-    if not isinstance(raw_segments, Sequence) or isinstance(raw_segments, (str, bytes)) or len(raw_segments) != len(PHASES):
-        raise ValueError("all seven ordered task segments are required")
-
-    segments: list[TaskSegment] = []
-    previous_end = context.get("demo_start_s", 0.)
-    if type(previous_end) not in (int, float) or not math.isfinite(previous_end) or not 0 <= previous_end < duration:
-        raise ValueError("invalid demo timeline start")
-    for expected_phase, raw in zip(PHASES, raw_segments, strict=True):
-        if not isinstance(raw, Mapping) or set(raw) != {"phase", "start_s", "end_s", "reference_id", "hand_stage"}:
+    entities = output.get("entities", definition.spec.entities)
+    if not isinstance(entities, Mapping) or set(entities) != set(definition.spec.entities):
+        raise ValueError("compiled grounding phrases must preserve declared entity IDs")
+    for field in optional:
+        if field in output and field not in definition.spec.revision_fields and output[field] != getattr(definition.spec, field):
+            raise ValueError(f"task does not permit compiled changes to {field}")
+    spec = replace(definition.spec, entities=entities,
+                   completion_phrase=output.get("completion_phrase", definition.spec.completion_phrase),
+                   predicate_params=output.get("predicate_params", definition.spec.predicate_params))
+    raw_segments = output["segments"]
+    if not isinstance(raw_segments, Sequence) or isinstance(raw_segments, (str, bytes)) or not raw_segments:
+        raise ValueError("provide at least one actual source segment")
+    segments, ids = [], set()
+    for raw in raw_segments:
+        required_segment = {"segment_id", "phase", "start_s", "end_s", "reference_id", "hand_stages"}
+        if not isinstance(raw, Mapping) or not required_segment <= set(raw) or set(raw) - required_segment - {"execution_profile"}:
             raise ValueError("segment schema mismatch")
-        phase = raw["phase"]
+        segment_id = nonempty(raw["segment_id"], "segment_id")
+        if segment_id in ids:
+            raise ValueError("segment IDs must be unique even when labels repeat")
+        ids.add(segment_id)
+        phase = nonempty(raw["phase"], "segment label")
+        source_id = nonempty(raw["reference_id"], "source reference ID")
+        if source_id not in catalog:
+            raise ValueError("segment source is not bound to the selected task")
         start, end = raw["start_s"], raw["end_s"]
-        reference_id, hand_stage = raw["reference_id"], raw["hand_stage"]
-        if phase != expected_phase:
-            raise ValueError("segments must follow the fixed phase order")
-        if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) for value in (start, end)):
-            raise ValueError("segment times must be finite")
-        start, end = float(start), float(end)
-        if start < previous_end or end <= start or end > float(duration):
-            raise ValueError("segments must be positive, ordered, and inside the demo")
-        if not isinstance(reference_id, str) or reference_id not in reference_ids:
-            raise ValueError("segment reference_id is not in the provided catalog")
-        if phase != "carry" and catalog[reference_id].get("source_demo_id") != demo_id:
-            raise ValueError("manipulation phases must use references from this demo")
-        if not isinstance(hand_stage, str) or hand_stage not in _HAND_STAGES[phase]:
-            raise ValueError(
-                f"{phase}: hand_stage must be one of {sorted(_HAND_STAGES[phase])}, got {hand_stage!r}"
-            )
-        segment = TaskSegment(phase, start, end, reference_id, str(hand_stage))
-        metadata = catalog[reference_id]
-        if metadata.get("source_demo_id") == demo_id and {"start_s", "end_s"} <= metadata.keys():
-            if start < metadata["start_s"] - 1e-8 or end > metadata["end_s"] + 1e-8:
-                raise ValueError("segment extends outside its source reference timeline")
-        if metadata.get("source_demo_id") == demo_id and "demo_phase" in metadata:
-            if not reference_matches_segment(reference_id, metadata, segment, demo_id):
-                raise ValueError("selected reference cut does not match the declared demo phase/time")
-        segments.append(segment)
-        previous_end = end
-
-    spec = TaskSpec(
-        TASK_ID, str(phrases[0]).strip(), str(phrases[1]).strip(), str(phrases[2]).strip(),
-        dict(predicate_params), int(context.get("spec_version", 1)),
-    )
-    return CompiledTask(spec, TASK_INSTRUCTION, demo_id, float(duration), tuple(segments))
+        source = catalog[source_id]
+        if not isinstance(source, Mapping):
+            raise ValueError("invalid source metadata")
+        values = (start, end, source.get("start_s"), source.get("end_s"))
+        if any(type(value) not in (int, float) or not math.isfinite(value) for value in values):
+            raise ValueError("segment and source times must be finite")
+        if start < source["start_s"] - 1e-9 or end > source["end_s"] + 1e-9 or end <= start:
+            raise ValueError("segment extends outside the actual source interval")
+        # A nonempty interval must contain a real sample, not just lie between two.
+        first_index = math.ceil((start - source["start_s"]) * 50 - 1e-8)
+        if source["start_s"] + first_index / 50 >= end - 1e-9:
+            raise ValueError("segment contains no actual 50 Hz source frame")
+        profile = raw.get("execution_profile", definition.execution.get("phase_profiles", {}).get(phase, "tracking"))
+        definition.profile_name(phase, profile)
+        segments.append(TaskSegment(segment_id, phase, float(start), float(end), source_id,
+                                    hand_commands(raw["hand_stages"], definition.hand_modes), profile))
+    return CompiledTask(spec, definition.instruction, demo_id, duration, tuple(segments), definition)

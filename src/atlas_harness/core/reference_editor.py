@@ -134,15 +134,17 @@ class TcpReferenceBias:
 
 
 class PlannedTcpOffset:
-    """Model-requested nominal edit with bounded quintic reference-clock slew."""
-    def __init__(self, *, max_displacement: float = .15, max_step_m: float = .008,
-                 duration_ticks: int = 80):
-        if (not np.isfinite([max_displacement, max_step_m]).all()
-                or min(max_displacement, max_step_m) <= 0
-                or type(duration_ticks) is not int or duration_ticks < 1
-                or 1.875 * 2 * max_displacement / duration_ticks > max_step_m):
-            raise ValueError("planned offset bounds do not permit a continuous transition")
-        self.max_displacement, self.max_step_m = max_displacement, max_step_m
+    """Model-requested nominal edit with a rate-bounded quintic clock slew.
+
+    Magnitude is intentionally not bounded here: nominal offsets are model-owned.
+    Only finite numeric values and the continuous 0.008 m/tick slew constraint are
+    execution invariants. This editor does not assert IK or collision feasibility.
+    """
+    def __init__(self, *, max_step_m: float = .008, duration_ticks: int = 80):
+        if (not np.isfinite(max_step_m) or max_step_m <= 0
+                or type(duration_ticks) is not int or duration_ticks < 80):
+            raise ValueError("planned offset needs a positive finite step bound and >=80 base ticks")
+        self.max_step_m = float(max_step_m)
         self.duration_ticks = duration_ticks
         self.reset()
 
@@ -150,32 +152,49 @@ class PlannedTcpOffset:
         self._start = np.zeros((2, 3))
         self._target = np.zeros((2, 3))
         self._tick = 0
+        self._active_duration_ticks = self.duration_ticks
 
     def _local(self, ticks: np.ndarray) -> np.ndarray:
-        t = np.clip((ticks - self._tick) / self.duration_ticks, 0, 1)
+        t = np.clip((ticks - self._tick) / self._active_duration_ticks, 0, 1)
         weight = 10*t**3 - 15*t**4 + 6*t**5
         return self._start + weight[..., None, None] * (self._target - self._start)
+
+    def _duration_for(self, start: np.ndarray, target: np.ndarray) -> int:
+        with np.errstate(over="raise", invalid="raise"):
+            try:
+                max_hand_distance = float(np.max(np.linalg.norm(target - start, axis=-1)))
+                required = 1.875 * max_hand_distance / self.max_step_m
+            except FloatingPointError as exc:
+                raise ReferenceEditError("model-planned TCP offset duration overflow") from exc
+        if not np.isfinite(required):
+            raise ReferenceEditError("model-planned TCP offset duration overflow")
+        try:
+            return max(self.duration_ticks, int(np.ceil(required)))
+        except (OverflowError, ValueError) as exc:
+            raise ReferenceEditError("model-planned TCP offset duration overflow") from exc
 
     def set_target(self, target: np.ndarray, *, tick: int) -> None:
         target = np.asarray(target, dtype=float)
         if (target.shape != (2, 3) or not np.isfinite(target).all()
-                or np.any(np.linalg.norm(target, axis=-1) > self.max_displacement + 1e-9)
                 or type(tick) is not int or tick < self._tick):
             raise ReferenceEditError("invalid model-planned TCP offset or reference clock")
         if np.array_equal(target, self._target):
             return
-        self._start = self._local(np.asarray(tick)).copy()
+        start = self._local(np.asarray(tick)).copy()
+        duration = self._duration_for(start, target)
+        self._start = start
         self._target = target.copy()
         self._tick = tick
+        self._active_duration_ticks = duration
 
     def state(self, *, tick: int) -> dict:
         if type(tick) is not int or tick < self._tick:
             raise ValueError("invalid planned offset reference clock")
         return {"current_local_m": self._local(np.asarray(tick)).tolist(),
                 "target_local_m": self._target.tolist(),
-                "settled": bool(tick >= self._tick + self.duration_ticks
+                "settled": bool(tick >= self._tick + self._active_duration_ticks
                                 or np.array_equal(self._start, self._target)),
-                "duration_ticks": self.duration_ticks}
+                "duration_ticks": self._active_duration_ticks}
 
     def world_offsets(self, root_quaternions: np.ndarray, ticks: np.ndarray) -> np.ndarray:
         quats, ticks = np.asarray(root_quaternions, dtype=float), np.asarray(ticks)

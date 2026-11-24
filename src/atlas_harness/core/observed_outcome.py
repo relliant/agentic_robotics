@@ -1,8 +1,8 @@
-"""Partial outcome evidence from associated visible surfaces and measured TCPs.
+"""Generic measurements from associated visible surfaces and measured TCPs.
 
-This does not infer a complete box volume, force contact, or release from SAM
-masks. Those predicates remain unknown until a separate observation supports
-them. All temporal comparisons run off the control thread.
+This does not infer a complete object volume, force contact, or release from
+SAM masks. Task predicates remain unknown until separate evidence supports them.
+All temporal comparisons run off the control thread.
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import math
 import numpy as np
 from scipy.spatial import cKDTree
 
-from .grounding import SupportSurface
+from .grounding import fit_support
 from .session import Evidence
 
 
@@ -66,19 +66,22 @@ class ObservedOutcomeTracker:
 
     Translation-only comparison rejects changed visible shapes and occlusion;
     it cannot detect rotations of symmetric surfaces. Stationarity is therefore
-    a measurement, never the physical box_stable predicate. A visible-cloud
-    median compares samples only, never serving as the box center or extent.
+    a measurement, never a task completion predicate. A visible-cloud median
+    compares samples only, never serving as an object center or extent.
     """
     def __init__(self, config: SurfaceEvidenceConfig | None = None):
         self.config = config or SurfaceEvidenceConfig()
         self._history: deque[_SurfaceSample] = deque(maxlen=self.config.history_capacity)
-        self._context: tuple[int, int, int] | None = None
+        self._context: tuple[int, int, int, str, str] | None = None
         self._association: str | None = None
         self._last_frame = -1
         self._last_time = -1.0
 
-    def set_context(self, *, episode: int, attempt: int, spec_version: int) -> None:
-        context = (episode, attempt, spec_version)
+    def set_context(self, *, episode: int, attempt: int, spec_version: int,
+                    task_id: str = "", definition_digest: str = "") -> None:
+        if not isinstance(task_id, str) or not isinstance(definition_digest, str):
+            raise ValueError("observed-outcome task identity must be strings")
+        context = (episode, attempt, spec_version, task_id, definition_digest)
         if context != self._context:
             self._history.clear()
             self._association = None
@@ -105,7 +108,8 @@ class ObservedOutcomeTracker:
 
     def observe(self, *, frame_id: int, timestamp: float, points: np.ndarray | None,
                 tcp: np.ndarray, camera_position: np.ndarray, camera_quaternion: np.ndarray,
-                association_id: str | None, support: SupportSurface | None = None) -> Evidence:
+                association_id: str | None, tracked_entity: str,
+                support_points: np.ndarray | None = None) -> Evidence:
         if self._context is None:
             raise RuntimeError("set the episode/attempt/spec before observing")
         if (type(frame_id) is not int or frame_id <= self._last_frame
@@ -113,6 +117,8 @@ class ObservedOutcomeTracker:
             raise ValueError("evidence requires a new frame and strictly advancing capture time")
         if association_id is not None and (not isinstance(association_id, str) or not association_id.strip()):
             raise ValueError("association identity must be explicit or unknown")
+        if not isinstance(tracked_entity, str) or not tracked_entity.strip():
+            raise ValueError("tracked entity ID must be explicit")
         tcp = self._array(tcp, (2, 3), "measured left/right TCP")
         camera = self._array(camera_position, (3,), "capture camera position")
         quaternion = self._array(camera_quaternion, (4,), "capture camera quaternion")
@@ -124,15 +130,15 @@ class ObservedOutcomeTracker:
         if points is not None:
             cloud = np.array(points, dtype=float, copy=True)
             if cloud.ndim != 2 or cloud.shape[1] != 3 or not np.isfinite(cloud).all():
-                raise ValueError("box observations must be finite [N,3] surface samples")
+                raise ValueError("tracked observations must be finite [N,3] surface samples")
             if len(cloud) < self.config.min_points:
                 cloud = None
             elif len(cloud) > self.config.max_points:
                 cloud = cloud[np.linspace(0, len(cloud)-1, self.config.max_points, dtype=int)]
-        predicates = {name: None for name in (
-            "box_follows_hands", "grip_present", "box_near_support", "support_contact",
-            "hands_retreated", "box_on_support", "box_stable")}
-        measurements = {}
+        # This generic geometry tool exposes source-bound measurements only.
+        # Task predicates remain model-owned interpretations of those measurements.
+        predicates: dict[str, bool | None] = {}
+        measurements: dict[str, object] = {"tracked_entity": tracked_entity}
         sources = ((frame_id, timestamp),)
         if (association_id is None or association_id != self._association or cloud is None
                 or frame_id != self._last_frame + 1
@@ -144,14 +150,20 @@ class ObservedOutcomeTracker:
             self._history.popleft()
         if cloud is not None:
             sample = _SurfaceSample(frame_id, timestamp, cloud, tcp, camera, quaternion)
-            if support is not None and abs(support.timestamp-timestamp) <= 1e-9:
-                distances = cloud @ support.normal + support.offset
-                near = cloud[np.abs(distances) <= self.config.support_tolerance_m]
-                # Only positive near-plane geometry; missing lower surfaces cannot
-                # establish either absence of contact or a supported full volume.
-                if len(near) >= 3 and support.supports(near, tolerance=self.config.support_tolerance_m):
-                    predicates["box_near_support"] = True
-                    measurements["near_support_surface_points"] = len(near)
+            if support_points is not None:
+                support_cloud = np.array(support_points, dtype=float, copy=True)
+                if (support_cloud.ndim != 2 or support_cloud.shape[1] != 3
+                        or not np.isfinite(support_cloud).all() or len(support_cloud) < 3):
+                    raise ValueError("support observations must be finite [N,3] surface samples")
+                try:
+                    support = fit_support(support_cloud, timestamp)
+                except ValueError:
+                    support = None
+                if support is not None:
+                    distances = cloud @ support.normal + support.offset
+                    near = cloud[np.abs(distances) <= self.config.support_tolerance_m]
+                    if len(near) >= 3 and support.supports(near, tolerance=self.config.support_tolerance_m):
+                        measurements["visible_near_support_surface_points"] = len(near)
             comparable = []
             if association_id is not None:
                 for previous in self._history:
@@ -189,14 +201,14 @@ class ObservedOutcomeTracker:
                                      for p, d in comparable)
                     if np.linalg.norm(total_hand_motion) >= self.config.min_hand_motion_m:
                         if all(agreement):
-                            predicates["box_follows_hands"] = True
+                            measurements["visible_surface_follows_tcp"] = True
                         elif stationary:
-                            predicates["box_follows_hands"] = False
+                            measurements["visible_surface_follows_tcp"] = False
                     # Unordered geometry cannot disambiguate symmetric rotations.
                     # This diagnostic is intentionally NOT a completion predicate.
                     measurements["visible_surface_stationary"] = bool(stationary)
                 self._history.append(sample)
-        episode, attempt, version = self._context
+        episode, attempt, version, task_id, definition_digest = self._context
         return Evidence(f"observed:{episode}:{attempt}:{version}:{frame_id}", "observed_surface",
                         timestamp, version, attempt, {
                             "predicates": predicates, "measurements": measurements,
@@ -205,4 +217,4 @@ class ObservedOutcomeTracker:
                             "source_frame_timestamps_s": tuple(t for _, t in sources),
                             "association_id": association_id,
                             "limits": "visible translation only; physical stability, contact, full support and retreat remain unknown",
-                        })
+                        }, task_id=task_id, definition_digest=definition_digest)

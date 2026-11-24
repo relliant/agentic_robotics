@@ -91,7 +91,8 @@ class ReferenceMotion:
         fields = (
             "source_demo_id", "source_reference_id", "source_interval_s", "source_frame_range",
             "demo_phase", "execution_scope", "execution_stages", "reference_authority",
-            "compiled_hand_stage", "root_body", "support_bodies", "support_status",
+            "compiled_hand_stage", "compiled_hand_stages", "segment_id", "execution_profile",
+            "root_body", "support_bodies", "support_status",
             "safe_stops", "hold_motion", "carrying", "transition_limits",
             "derived_from_reference_id", "post_release_observation_only", "repeat_semantics",
             "trajectory_semantics", "hand_command_source",
@@ -200,7 +201,7 @@ class SchedulePreview:
 
 
 class ReferenceExhausted(RuntimeError):
-    """The executed reference ended without a committed physical continuation."""
+    """A requested operation would break an already active physical entry."""
 
 
 @dataclass(frozen=True)
@@ -236,6 +237,42 @@ class ReferenceManager:
         self._loop_xy = np.zeros(2)
         self._loop_yaw = 0.0
         self._elapsed_ticks = 0
+        self._wait_frame: ReferenceFrame | None = None
+        self._wait_ticks = 0
+
+    @property
+    def waiting_for_continuation(self) -> bool:
+        return self._wait_frame is not None
+
+    @property
+    def wait_ticks(self) -> int:
+        """Reference-clock ticks since the completed source endpoint."""
+        return self._wait_ticks
+
+    @property
+    def frames_remaining(self) -> int:
+        return 0 if self.waiting_for_continuation else self.motion.frame_count - self._cursor
+
+    @property
+    def continuation_status(self) -> dict[str, Any]:
+        """Bounded reference facts, distinct from captured media and task success."""
+        frame, motion = self.current(), self.motion
+        waiting = self.waiting_for_continuation
+        return {
+            "reference_waiting_for_continuation": waiting,
+            "reference_wait_ticks": self._wait_ticks,
+            "finished_reference": motion.motion_id if waiting else None,
+            "finished_source_reference": motion.metadata.get("source_reference_id") if waiting else None,
+            "finished_reference_frame_index": motion.frame_count - 1 if waiting else None,
+            "finished_reference_timestamp_s": float(motion.timestamps[-1]) if waiting else None,
+            "current_reference_frame": {
+                "kind": "derived_terminal_wait" if waiting else "reference",
+                "motion_id": frame.motion_id, "frame_index": frame.frame_index,
+                "timestamp_s": frame.timestamp,
+                "timestamp_domain": "wait_elapsed" if waiting else "reference",
+                "support_phase": frame.support_phase,
+            },
+        }
 
     @property
     def cursor(self) -> int:
@@ -275,6 +312,10 @@ class ReferenceManager:
         self._loop_xy[:] = 0.0
         self._loop_yaw = 0.0
         self._elapsed_ticks = 0
+        self._wait_frame, self._wait_ticks = None, 0
+
+    def _schedule_endpoint(self) -> ReferenceFrame:
+        return self.current() if self.waiting_for_continuation else self._frame(self.motion.frame_count - 1)
 
     def _check_generic_entry(self, entry: ReferenceMotion, target: ReferenceMotion) -> None:
         """Validate a caller-built bridge without inferring contact or support."""
@@ -284,7 +325,7 @@ class ReferenceManager:
             raise ValueError("entry must be transient and name its layout-equivalent target")
         if not np.allclose(np.diff(entry.timestamps), 1.0 / REFERENCE_HZ, rtol=0, atol=1e-8):
             raise ValueError("entry must use the 50 Hz reference clock")
-        endpoint = self._frame(self.motion.frame_count - 1)
+        endpoint = self._schedule_endpoint()
         for name in ("joint_pos", "joint_vel", "body_pos", "body_lin_vel", "body_ang_vel"):
             if not np.allclose(getattr(entry, name)[0], getattr(endpoint, name), rtol=0, atol=1e-6):
                 raise ValueError(f"entry start differs from source endpoint {name}")
@@ -380,10 +421,11 @@ class ReferenceManager:
         if motion_id not in self._motions:
             raise KeyError(motion_id)
         source, target = self.motion, self._motions[motion_id]
-        direct = self._same_source_continuation(source, target)
-        aligned = (self._inherit_source_alignment(source, target) if direct
-                   else self.aligned_at_current_endpoint(motion_id))
-        endpoint = self._frame(source.frame_count - 1)
+        direct = not self.waiting_for_continuation and self._same_source_continuation(source, target)
+        # A late same-source cut keeps the source-world transform, but needs a
+        # bridge from the now stationary reference instead of a moving splice.
+        aligned = self.aligned_at_current_endpoint(motion_id)
+        endpoint = self._schedule_endpoint()
         return SchedulePreview(motion_id, source.motion_id, endpoint, aligned, direct,
                                not direct, self._cursor == source.frame_count - 1,
                                "same-source contiguous cut" if direct else "explicit physical entry required")
@@ -392,6 +434,7 @@ class ReferenceManager:
         """Commit a previously previewed proposal after physical-entry validation."""
         current = self.preview_schedule(preview.motion_id)
         if (preview.source_motion_id != current.source_motion_id
+                or preview.source_endpoint.motion_id != current.source_endpoint.motion_id
                 or preview.direct_continuation != current.direct_continuation):
             raise RuntimeError("schedule preview is stale")
         if current.direct_continuation:
@@ -495,22 +538,30 @@ class ReferenceManager:
                 self._entry_target = aligned_target
                 # Entry frame zero equals the already emitted source endpoint.
                 self._cursor, self._loop = 1, False
-            elif self._same_source_continuation(self._motion, self._motions[target_id]):
+            elif (not self.waiting_for_continuation
+                  and self._same_source_continuation(self._motion, self._motions[target_id])):
                 self._motion = self._inherit_source_alignment(self._motion, self._motions[target_id])
                 self._cursor, self._loop = 0, False
             else:
                 raise RuntimeError("committed reference lacks its validated entry")
+            self._wait_frame, self._wait_ticks = None, 0
         elif self._loop:
             self._repeat_loop()
         elif self._motion.motion_id in self._hold_ids:
             self._repeat_loop()
         else:
-            hold = self._motion.metadata.get("hold_motion")
-            if hold:
-                self._transition(str(hold), repeat_hold=True)
-            else:
-                raise ReferenceExhausted(
-                    f"reference exhausted without an authorized continuation: {self._motion.motion_id}")
+            if self._wait_frame is None:
+                endpoint = self._frame(self._motion.frame_count - 1)
+                def stationary(value):
+                    zeros = np.zeros_like(value)
+                    zeros.setflags(write=False)
+                    return zeros
+                self._wait_frame = replace(
+                    endpoint, motion_id=f"terminal_wait:{self._motion.motion_id}",
+                    frame_index=0, timestamp=0.0, joint_vel=stationary(endpoint.joint_vel),
+                    body_lin_vel=stationary(endpoint.body_lin_vel),
+                    body_ang_vel=stationary(endpoint.body_ang_vel), support_phase="unknown")
+            self._wait_ticks += 1
 
     def _frame(self, index: int) -> ReferenceFrame:
         assert self._motion is not None
@@ -522,14 +573,17 @@ class ReferenceManager:
     def current(self) -> ReferenceFrame:
         if self._motion is None:
             raise RuntimeError("manager has not been started")
+        if self._wait_frame is not None:
+            return replace(self._wait_frame, frame_index=self._wait_ticks - 1,
+                           timestamp=self._wait_ticks / REFERENCE_HZ)
         return self._frame(self._cursor)
 
     def future(self, count: int = FUTURE_FRAMES) -> tuple[ReferenceFrame, ...]:
         """Return future offsets [0..count-1] without advancing the real clock.
 
-        A private clock clone follows the same declared transition rules, so a
-        window crossing a boundary contains the committed next/hold motion rather
-        than an artificial frozen endpoint.
+        A private clock clone follows committed transitions first. An unqueued
+        finite source ends in explicitly derived stationary waiting frames; the
+        real clock, source arrays and pending proposal are never advanced here.
         """
         if count <= 0 or self._motion is None:
             raise ValueError("manager must be started and count positive")
@@ -545,12 +599,11 @@ class ReferenceManager:
         preview._loop_xy = self._loop_xy.copy()
         preview._loop_yaw = self._loop_yaw
         preview._elapsed_ticks = self._elapsed_ticks
+        preview._wait_frame = self._wait_frame
+        preview._wait_ticks = self._wait_ticks
         frames = [preview.current()]
         for _ in range(1, count):
-            try:
-                frames.append(preview.tick())
-            except ReferenceExhausted:
-                break
+            frames.append(preview.tick())
         return tuple(frames)
 
     def tick(self) -> ReferenceFrame:

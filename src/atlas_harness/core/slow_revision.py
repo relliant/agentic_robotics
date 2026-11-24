@@ -4,17 +4,16 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Iterable, Mapping
 
-from .outcome import OutcomeEvaluator, Truth
 
 
-_ALLOWED_PATCH_KEYS = frozenset({"find_phrase", "done_phrase", "predicate_params"})
+_ALLOWED_PATCH_KEYS = frozenset({"entities", "completion_phrase", "predicate_params"})
 
 
 @dataclass(frozen=True)
 class SpecPatch:
     base_version: int
-    find_phrase: str | None = None
-    done_phrase: str | None = None
+    entities: Mapping[str, str] | None = None
+    completion_phrase: str | None = None
     predicate_params: Mapping[str, Any] | None = None
 
 
@@ -28,8 +27,7 @@ class RevisionDecision:
 class SlowRevision:
     """Stages a conservative patch; activation is an explicit boundary action."""
 
-    def __init__(self, evaluator: OutcomeEvaluator | None = None):
-        self._evaluator = evaluator or OutcomeEvaluator()
+    def __init__(self):
         self._pending: Any | None = None
 
     def compare_and_stage(self, incumbent: Any, patch: SpecPatch, evidence: Iterable[Any]) -> RevisionDecision:
@@ -41,6 +39,12 @@ class SlowRevision:
         updates = {k: v for k, v in vars(patch).items() if k in _ALLOWED_PATCH_KEYS and v is not None}
         if not updates:
             return RevisionDecision(False, "empty patch")
+        revision_fields = set(getattr(incumbent, "revision_fields", ()))
+        if set(updates) - revision_fields:
+            return RevisionDecision(False, "patch changes fields this task did not declare revisable")
+        if "entities" in updates and (not isinstance(updates["entities"], Mapping)
+                                        or set(updates["entities"]) != set(getattr(incumbent, "entities", {}))):
+            return RevisionDecision(False, "patch changes declared entity IDs")
         if not self.patch_parameters_allowed(getattr(incumbent, "predicate_params", {}), patch.predicate_params):
             return RevisionDecision(False, "predicate patch changes structure or protected requirements")
         try:
@@ -109,10 +113,6 @@ class SlowRevision:
 
     def _score(self, spec: Any, evidence: tuple[Any, ...], rows: tuple[Mapping[str, int], ...]) -> dict[str, int]:
         scores = {key: sum(row[key] for row in rows) for key in ("misses", "wrong_object", "false_success", "contradictions")}
-        params = getattr(spec, "predicate_params", {})
-        outcome = self._evaluator.assess("VERIFY_DONE", evidence, params.get("done") if isinstance(params, Mapping) else None)
-        scores["contradictions"] += len(outcome.contradictions)
-        # Unknown is not improvement and never counts as success.
-        if outcome.result is Truth.UNKNOWN:
-            scores["misses"] += 1
+        # Revision score rows remain the comparison authority. Generic outcome
+        # declarations are intentionally not a shared completion gate.
         return scores

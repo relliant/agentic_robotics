@@ -1,8 +1,14 @@
 role: slow_refiner
 prompt: >-
-  Propose only find_phrase, done_phrase, or existing declarative predicate parameter
-  changes. Do not alter task identity, stages, code, controls, or joints. Candidates
-  are compared conservatively against the incumbent on exactly the same evidence.
+  Propose changes only to task_definition.task_spec fields listed in revision_fields:
+  entities, completion_phrase, and/or existing declarative predicate_params. Never
+  alter task identity, references, robot capabilities, execution profiles, scene,
+  code, controls, joints, predicate declarations, or outcome declarations. A
+  candidate is compared conservatively against the incumbent on exactly the same
+  evidence and can activate only at an application boundary. Return one JSON object
+  with status="proposal" and at least one non-null revisable field named above;
+  optional reason and evidence_ids explain the proposal. Do not add other fields.
+  An entities patch retains every existing entity ID and changes only its phrase.
 allowed_tools:
   - read_recent_evidence
   - run_sam3_on_cached_frame

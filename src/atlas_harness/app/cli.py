@@ -183,24 +183,38 @@ def _demo_inspect(a: argparse.Namespace) -> None:
     print(json.dumps(reader.context(), indent=2))
 
 
-def _compile_demo(a: argparse.Namespace):
-    from atlas_harness.app.task_compilation import compile_demonstration
-    from atlas_harness.app.vlm_provider import create_model_client, load_vlm_config
-
+def _task_package(a: argparse.Namespace):
+    from atlas_harness.storage.tasks import load_task_package
     sources = {}
-    for entry in a.reference:
+    for entry in a.reference or ():
         motion_id, separator, stem = entry.partition("=")
         if not separator or not motion_id.strip() or not stem.strip() or motion_id in sources:
             raise ValueError("each --reference must be a unique ID=PATH mapping")
         sources[motion_id] = stem
+    return load_task_package(a.task_config, project_root=PROJECT_ROOT,
+                             manifest=a.manifest, source_references=sources or None,
+                             reference_config=a.reference_config)
+
+
+def _task_inspect(a: argparse.Namespace) -> None:
+    print(json.dumps(_task_package(a).inspect(), ensure_ascii=False, indent=2))
+
+
+def _compile_demo(a: argparse.Namespace):
+    from atlas_harness.app.task_compilation import compile_demonstration
+    from atlas_harness.app.vlm_provider import create_model_client, load_vlm_config
+
+    package = _task_package(a)
     config = load_vlm_config(a.vlm_config)
     result = compile_demonstration(
-        a.manifest, sources, client_factory=create_model_client, client_options={"config": config},
+        package.manifest, package.source_references, definition=package.definition,
+        client_factory=create_model_client, client_options={"config": config},
         media_scopes=tuple(config.get("media_scope", ())), project_root=PROJECT_ROOT,
+        model_trace_output=a.model_trace_output,
     )
     if result.status != "complete":
-        raise RuntimeError(f"demonstration compilation did not complete: {result.status}: {result.reason}")
-    return result.output, config, sources
+        raise RuntimeError(f"task compilation did not complete: {result.status}: {result.reason}")
+    return result.output, config, package
 
 
 def _demo_compile(a: argparse.Namespace) -> None:
@@ -217,7 +231,7 @@ def _experiment(a: argparse.Namespace) -> None:
 
     if min(a.episodes, a.max_ticks) < 1:
         raise ValueError("episodes and max-ticks must be positive")
-    compiled, config, reference_sources = _compile_demo(a)
+    compiled, config, package = _compile_demo(a)
     panel_factory = None
     if not a.headless:
         # Imported/constructed only after run_isaac_experiment has launched Kit.
@@ -227,9 +241,10 @@ def _experiment(a: argparse.Namespace) -> None:
     summary = run_isaac_experiment(
         compiled, client_factory=create_model_client, client_options={"config": config},
         media_scopes=tuple(config.get("media_scope", ())), project_root=PROJECT_ROOT,
-        reference_config=a.reference_config, reference_sources=reference_sources,
-        task_config=a.task_config,
-        demo_manifest=a.manifest, sam3_config=a.sam3_config,
+        reference_config=package.reference_config, reference_sources=package.source_references,
+        task_config=a.task_config, task_package=package,
+        demo_manifest=package.manifest, sam3_config=a.sam3_config,
+        model_trace_output=a.model_trace_output,
         episodes=a.episodes, debug=not a.no_debug, debug_only=a.debug_only,
         seed=a.seed, max_ticks=a.max_ticks,
         device=a.device, learner_device=a.learner_device,
@@ -243,11 +258,19 @@ def _experiment(a: argparse.Namespace) -> None:
     print(json.dumps(output, ensure_ascii=False, indent=2))
 
 
+def _task_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("manifest", type=Path, nargs="?", help="explicit authorized demo override; otherwise task input")
+    parser.add_argument("--task-config", type=Path, default=PROJECT_ROOT / "configs/tasks/box_transport.yaml")
+    parser.add_argument("--reference", action="append", metavar="ID=PATH",
+                        help="explicit source binding override; repeated entries replace the package source map")
+    parser.add_argument("--reference-config", type=Path, help="explicit initial reference catalog override")
+
+
 def _compile_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("manifest", type=Path, help="authorized official robot demonstration manifest")
-    parser.add_argument("--reference", action="append", required=True, metavar="ID=PATH",
-                        help="measured source reference mapping; may be repeated")
+    _task_arguments(parser)
     parser.add_argument("--vlm-config", type=Path, default=PROJECT_ROOT / "configs/services/vlm.yaml")
+    parser.add_argument("--model-trace-output", type=Path,
+                        help="explicit directory for public model events and completeness status; no hidden reasoning")
 
 
 def _motion_slice(a: argparse.Namespace) -> None:
@@ -338,10 +361,13 @@ def build_parser() -> argparse.ArgumentParser:
     di.add_argument("manifest", type=Path); di.set_defaults(func=_demo_inspect)
     dc = demo.add_parser("compile", help="compile the demonstration using the configured Responses model")
     _compile_arguments(dc); dc.set_defaults(func=_demo_compile)
-    experiment = sub.add_parser("run", help="compile and run the original Arena task with the configured model")
+    task = sub.add_parser("task", help="inspect or compile an explicitly selected task package").add_subparsers(dest="task_command", required=True)
+    ti = task.add_parser("inspect", help="resolve schema, public semantics and file presence without loading plugins or models")
+    _task_arguments(ti); ti.set_defaults(func=_task_inspect)
+    tc = task.add_parser("compile", help="model-compile the package's demo or reference-only sources")
+    _compile_arguments(tc); tc.set_defaults(func=_demo_compile)
+    experiment = sub.add_parser("run", help="compile and run the selected task with the configured model")
     _compile_arguments(experiment)
-    experiment.add_argument("--reference-config", type=Path, default=PROJECT_ROOT / "configs/control/references.yaml")
-    experiment.add_argument("--task-config", type=Path, default=PROJECT_ROOT / "configs/tasks/box_transport.yaml")
     experiment.add_argument("--sam3-config", type=Path, default=PROJECT_ROOT / "configs/services/sam3.yaml")
     experiment.add_argument("--episodes", type=int, default=10)
     experiment.add_argument("--seed", type=int, default=17)

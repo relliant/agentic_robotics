@@ -43,4 +43,5 @@ class ModelClient(Protocol):
         tools: Sequence[Mapping[str, Any]],
         *,
         cancel: Any | None = None,
+        public_event: Any | None = None,
     ) -> Any: ...

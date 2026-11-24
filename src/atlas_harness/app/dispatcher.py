@@ -15,11 +15,10 @@ from atlas_harness.core.geometry import quaternion_yaw
 from atlas_harness.core.model_decision import DecisionContext, FrameSource, ModelAction, parse_decision, parse_review
 from atlas_harness.core.reference_manager import ReferenceExhausted
 from atlas_harness.core.navigation import LocalNavigator
-from atlas_harness.core.outcome import OutcomeEvaluator, Truth
+from atlas_harness.core.outcome import OutcomeEvaluator
 from atlas_harness.core.session import SessionState
 from atlas_harness.core.slow_revision import SlowRevision
 from atlas_harness.core.task_compiler import CompiledTask
-from atlas_harness.core.task_executor import Stage
 from .workers import WorkTag
 
 
@@ -50,8 +49,6 @@ class _Proposal:
     sources: tuple[FrameSource, ...]
 
 
-_PHASE = {Stage.BIMANUAL_REACH: "pickup_reach", Stage.HOLD: "pickup_hold"}
-
 
 class ModelDispatcher:
     """An explicitly started application; only TrackingLoop advances physics.
@@ -62,16 +59,39 @@ class ModelDispatcher:
     analysis, never action permissions. See model_decision.py.
     """
     def __init__(self, tracking, compiled: CompiledTask, worker, *, initial_hold_id: str,
-                 config: DispatcherConfig | None = None, session: SessionState | None = None):
+                 config: DispatcherConfig | None = None, session: SessionState | None = None,
+                 trace_event=None):
         self.tracking, self.compiled, self.worker = tracking, compiled, worker
+        self._trace_event = trace_event
         self.config = config or DispatcherConfig()
         self.session = session or SessionState()
         self.initial_hold_id = initial_hold_id
+        for motion_id, motion in tracking.references.catalog().items():
+            binding = motion.metadata.get("task_binding")
+            expected_binding = {"task_id": compiled.definition.task_id,
+                                "definition_digest": compiled.definition.definition_digest}
+            if binding is None:
+                # The configured startup hold is an explicit shared compatibility
+                # reference; every task-executable catalog entry must be bound.
+                if motion_id != initial_hold_id:
+                    raise ValueError("prepared reference catalog entry lacks a task binding")
+            elif binding != expected_binding:
+                raise ValueError("prepared reference catalog belongs to a different task definition")
         self.frames = deque()
-        self.evaluator = OutcomeEvaluator()
+        self.definition = compiled.definition
+        identity = (self.definition.task_id, self.definition.definition_digest)
+        existing_identity = (self.session.task_id, self.session.definition_digest)
+        if existing_identity == ("", ""):
+            if self.session.episode_id or self.session.attempt_id or self.session.active_kind is not None or self.session.recent_summaries():
+                raise ValueError("cannot bind a task identity to a reused session")
+            self.session.task_id, self.session.definition_digest = identity
+        elif existing_identity != identity:
+            raise ValueError("session task identity is incompatible with compiled task")
+        self.evaluator = OutcomeEvaluator(self.definition)
         self.revision = SlowRevision()
-        self.stage = Stage.OBSERVE
-        self.hand_stage = "open"
+        self.stage = str(self.definition.execution["initial_stage"])
+        self.hand_stages = dict(self.definition.execution["initial_hand_stages"])
+        self.execution_profile = "tracking"
         self.active: _Execution | None = None
         self.proposal: _Proposal | None = None
         self._committed: _Proposal | None = None
@@ -79,11 +99,8 @@ class ModelDispatcher:
         self.review = ()
         self.pending = None
         self.sequence = 0
-        self.pickup_index = 0
+        self._attempt_indices: dict[str, int] = {}
         self.hold_ticks = 0
-        self.grip_may_be_present = False
-        self.release_started_s: float | None = None
-        self.retreat_finished_s: float | None = None
         self.terminal = False
         self.success = False
         self.reason = "not started"
@@ -108,7 +125,14 @@ class ModelDispatcher:
 
     @property
     def context(self) -> DecisionContext:
-        return DecisionContext(self.session.episode_id, self.session.attempt_id, self.compiled.task_spec.version)
+        return DecisionContext(
+            self.session.episode_id, self.session.attempt_id, self.compiled.task_spec.version,
+            self.definition.task_id, self.definition.definition_digest,
+        )
+
+    def _trace(self, kind: str, public: Mapping[str, Any]) -> None:
+        if self._trace_event is not None:
+            self._trace_event(kind, dict(public))
 
     @property
     def now_s(self) -> float:
@@ -125,14 +149,16 @@ class ModelDispatcher:
         self.tracking.start_episode()
         self.tracking.start_initial_reference(self.initial_hold_id)
         self.session.start_episode()
-        self._begin_attempt("pickup")
+        self._begin_attempt(str(self.definition.execution["default_attempt_kind"]))
         self._started = True
         self.reason = "waiting for model observation and planning"
 
     def _begin_attempt(self, kind: str) -> None:
         version = self.compiled.task_spec.version
         attempt = self.session.start_attempt(kind, spec_version=version, actor_version=0)
-        self.tracking.begin_attempt(attempt, pickup_index=self.pickup_index)
+        attempt_index = self._attempt_indices.get(kind, 0)
+        self._attempt_indices[kind] = attempt_index + 1
+        self.tracking.begin_attempt(attempt, attempt_kind=kind, attempt_index=attempt_index)
         self.session.active_actor_version = self.tracking.actor.actor_version
         self.frames.clear()
         self.review = ()
@@ -143,18 +169,6 @@ class ModelDispatcher:
     def _finish_attempt(self, success: bool, reason: str) -> None:
         self.tracking.finish_attempt(success)
         self.session.finish_attempt("success" if success else "failure", reason)
-
-    def _assessment(self, stage: str):
-        """Non-blocking analysis for attempt labels, not permission to act."""
-        rows = self.review
-        for entity in ("box", "shelf"):
-            ids = {item.payload["associations"][entity] for item in rows
-                   if item.payload["associations"][entity] is not None}
-            if len(ids) > 1:
-                rows = ()
-                break
-        section = {"VERIFY_GRASP": "grasp", "VERIFY_SUPPORT": "support", "VERIFY_DONE": "done"}[stage]
-        return self.evaluator.assess(stage, rows, self.compiled.task_spec.predicate_params.get(section))
 
     def _action_error(self, phase: str, exc: Exception) -> None:
         self.actions_rejected += 1
@@ -178,8 +192,9 @@ class ModelDispatcher:
         current = refs.current()
         return LocalNavigator(list(catalog.values())).enumerate_candidates(
             np.asarray(root_position[:2], dtype=float), float(quaternion_yaw(root_quaternion)),
-            previous_motion=str(current.motion_id), support_phase=str(refs.motion.support_phase[-1]),
-            carrying=self.grip_may_be_present, aligned_motions=aligned,
+            previous_motion=str(refs.current_motion_id),
+            support_phase=current.support_phase if refs.waiting_for_continuation else str(refs.motion.support_phase[-1]),
+            carrying=False, aligned_motions=aligned,
         )
 
     def _accept(self, action: ModelAction, *, sources: tuple[FrameSource, ...] = ()) -> bool:
@@ -193,6 +208,7 @@ class ModelDispatcher:
                 self.reason = "execution backpressure: the single continuation slot is occupied"
                 return False
         self.actions_accepted += 1
+        self._trace("action_accepted", {"action": asdict(action)})
         if action.kind == "abort":
             self._terminate(False, action.reason)
         elif action.kind in {"observe", "revise"}:
@@ -224,19 +240,19 @@ class ModelDispatcher:
         return True
 
     def _retry(self, action: ModelAction) -> None:
+        self._trace("retry", {"action": asdict(action)})
         self.tracking.references.cancel_scheduled()
-        self.tracking.absorb_pickup_residual()
-        pickup_succeeded = (self.session.active_kind == "pickup" and action.attempt_kind == "place"
-                            and self._assessment("VERIFY_GRASP").result is Truth.TRUE)
-        self._finish_attempt(pickup_succeeded, action.reason)
+        self.tracking.absorb_adaptation_residual()
+        self._finish_attempt(False, action.reason)
         candidate = self.revision.activate_at_boundary()
         if candidate is not None:
             self.compiled = replace(self.compiled, task_spec=candidate)
             self.revisions_activated += 1
-        if action.attempt_kind == "pickup":
-            self.pickup_index += 1
-            self.release_started_s = self.retreat_finished_s = None
         self._begin_attempt(action.attempt_kind)
+        if candidate is not None:
+            if self.context.spec_version != candidate.version:
+                raise RuntimeError("revision boundary did not bind the candidate specification")
+            self._trace("revision_activated", {"spec_version": candidate.version})
         self._pending_retry = None
         self.stage, self.reason = action.stage, action.reason
 
@@ -255,7 +271,7 @@ class ModelDispatcher:
             self._action_error("continuation context", exc)
             self.proposal = None
             return
-        if refs.entering or refs.queued_ids or refs.motion.frame_count - refs.cursor > 6:
+        if refs.entering or refs.queued_ids or refs.frames_remaining > 6:
             return
         try:
             # Use the physical reference endpoint now, not the job's old snapshot.
@@ -280,29 +296,35 @@ class ModelDispatcher:
             if not self.tracking.planned_tcp_state["settled"]:
                 self.hold_ticks = 0
         active.activated = True
-        self.stage, self.hand_stage = active.action.stage, active.action.hand_stage
+        self.stage, self.hand_stages = active.action.stage, dict(active.action.hand_stages)
+        self.execution_profile = self.definition.profile_name(self.stage, active.action.execution_profile)
         self.actions_activated += 1
-        if self.stage is Stage.BIMANUAL_REACH:
-            self.hold_ticks = 0
-        if self.hand_stage in {"close", "carry"}:
-            self.grip_may_be_present = True
-        if self.hand_stage == "release":
-            self.release_started_s = self.now_s
-        if self.stage is Stage.RETREAT:
-            self.tracking.release_reference_bias(duration_ticks=50)
+        self._trace("action_activated", {"action": asdict(active.action)})
+        self.hold_ticks = 0
+        profile = self.definition.execution["profiles"][self.execution_profile]
+        duration = profile.get("release_bias_ticks")
+        if duration is not None:
+            self.tracking.release_reference_bias(duration_ticks=duration)
         self._committed = None
         if self.tracking.references.is_holding:
             self.active = None
             self.reason = "model-selected waiting reference active; awaiting observation/decision"
 
     def _complete_execution(self, active: _Execution) -> None:
-        if active.action.stage is Stage.RETREAT:
-            self.retreat_finished_s = self.now_s
+        self._trace("action_completed", {"action": asdict(active.action)})
         self.reason = f"reference complete: {active.action.reference_id}; awaiting model decision"
         self.active = None
 
+    def _complete_departed_execution(self) -> None:
+        active, refs = self.active, self.tracking.references
+        if (active is not None and active.activated
+                and (refs.waiting_for_continuation or refs.current_motion_id != active.action.reference_id)):
+            self._complete_execution(active)
+            self.active, self._next_execution = self._next_execution, None
+
     def _terminate(self, success: bool, reason: str) -> None:
         self.terminal, self.success, self.reason = True, success, reason
+        self._trace("termination", {"success": success, "reason": reason, "model_declared_finish": self.model_declared_finish})
         self.pending = self._pending_retry = None
         self.proposal = self._committed = self._next_execution = None
         if self.session.active_kind is not None:
@@ -332,7 +354,10 @@ class ModelDispatcher:
         if not captures:
             return
         self.sequence += 1
-        tag = WorkTag(self.context.episode_id, self.context.attempt_id, self.context.spec_version, self.sequence)
+        tag = WorkTag(
+            self.context.episode_id, self.context.attempt_id, self.context.spec_version, self.sequence,
+            self.definition.task_id, self.definition.definition_digest,
+        )
         reference_motions = self.tracking.references.catalog()
         catalog = {key: motion.model_metadata() for key, motion in reference_motions.items()}
         observed = self.tracking.observation
@@ -361,11 +386,12 @@ class ModelDispatcher:
             schedule_anchor_heading = float(quaternion_yaw(motion.body_quat[-1, root_index]))
             candidates = self._navigation_candidates()
         payload = {
-            "context": {**asdict(self.context), "task_spec": asdict(self.compiled.task_spec),
+            "context": {**asdict(self.context), "task_definition": self.definition.public_context(),
+                        "task_spec": asdict(self.compiled.task_spec),
                         "demo_id": self.compiled.demo_id, "demo_duration_s": self.compiled.demo_duration_s,
-                        "instruction": self.compiled.instruction,
+                        "instruction": self.definition.instruction,
                         "segments": [asdict(segment) for segment in self.compiled.segments],
-                        "reference_catalog": catalog, "stage": self.stage.value,
+                        "reference_catalog": catalog, "stage": self.stage,
                         "root_xy": None if root_xy is None else root_xy.tolist(),
                         "root_heading": root_heading,
                         "schedule_anchor_xy": (None if schedule_anchor_xy is None
@@ -376,11 +402,13 @@ class ModelDispatcher:
                         "root_tracking_heading_error": tracking_heading_error,
                         "navigation_candidates": [asdict(candidate) for candidate in candidates],
                         "current_reference": self.tracking.references.current_motion_id,
-                        "execution_busy": self.active is not None or not self.tracking.references.is_holding,
+                        "execution_busy": self.active is not None or not (refs.is_holding or refs.waiting_for_continuation),
+                        **refs.continuation_status,
                         "pending_reference": (None if self.proposal is None else self.proposal.action.reference_id),
                         "committed_reference": (None if self._committed is None else self._committed.action.reference_id),
-                        "reference_frames_remaining": self.tracking.references.motion.frame_count - self.tracking.references.cursor,
-                        "hand_stage": self.hand_stage, "hold_ticks": self.hold_ticks,
+                        "reference_frames_remaining": refs.frames_remaining,
+                        "hand_stages": dict(self.hand_stages), "execution_profile": self.execution_profile,
+                        "hold_ticks": self.hold_ticks,
                         "planned_tcp_offset": self.tracking.planned_tcp_state,
                         "reason": self.reason, "request_revision": self._revision_requested,
                         "recent_evidence": [asdict(item) for item in self.review],
@@ -393,8 +421,11 @@ class ModelDispatcher:
             self._revision_requested = False
 
     def _poll(self) -> None:
-        for result in self.worker.poll(episode=self.context.episode_id, attempt=self.context.attempt_id,
-                                       spec_version=self.context.spec_version):
+        for result in self.worker.poll(
+            episode=self.context.episode_id, attempt=self.context.attempt_id,
+            spec_version=self.context.spec_version, task_id=self.definition.task_id,
+            definition_digest=self.definition.definition_digest,
+        ):
             if self.pending is None or result.tag != self.pending[0]:
                 continue
             _, sources, revision_requested = self.pending
@@ -414,7 +445,7 @@ class ModelDispatcher:
                 if (not isinstance(value, Mapping) or "decision" not in value
                         or set(value) - {"review", "decision", "revision", "auxiliary_errors"}):
                     raise ValueError("model worker result schema mismatch")
-                decision = parse_decision(value["decision"], sources, job_context)
+                decision = parse_decision(value["decision"], sources, job_context, self.definition)
             except (KeyError, TypeError, ValueError, RuntimeError) as exc:
                 self._action_error("decision schema/source", exc)
                 continue
@@ -423,7 +454,7 @@ class ModelDispatcher:
             self.review = ()
             if "review" in value:
                 try:
-                    self.review = parse_review(value["review"], sources, job_context).evidence
+                    self.review = parse_review(value["review"], sources, job_context, self.definition).evidence
                     for item in self.review:
                         self.session.add_evidence(item)
                 except (KeyError, TypeError, ValueError, RuntimeError) as exc:
@@ -485,10 +516,7 @@ class ModelDispatcher:
         refs = self.tracking.references
         if self._pending_retry is not None and not refs.entering:
             self._retry(self._pending_retry)
-        active = self.active
-        if active is not None and active.activated and refs.current_motion_id != active.action.reference_id:
-            self._complete_execution(active)
-            self.active, self._next_execution = self._next_execution, None
+        self._complete_departed_execution()
         self._commit_proposal()
         if self._committed is not None:
             try:
@@ -505,19 +533,26 @@ class ModelDispatcher:
                 self._action_error("reference activation", exc)
                 self._terminate(False, self.last_action_error)
                 return self.tracking.observation
-        phase = _PHASE.get(self.stage, "tracking") if self.active is not None and self.active.activated else "tracking"
+        adaptation_enabled = bool(
+            self.active is not None and self.active.activated
+            and self.definition.execution["profiles"][self.execution_profile].get("adaptation", False)
+            and self.session.active_kind in self.definition.execution.get("learning_attempt_kinds", ())
+        )
         planned_settled = self.tracking.planned_tcp_state["settled"]
         try:
-            observation = self.tracking.tick(phase=phase, hand_stage=self.hand_stage)
+            observation = self.tracking.tick(
+                adaptation_enabled=adaptation_enabled, hand_stages=self.hand_stages,
+            )
         except ReferenceExhausted:
             raise
         except Exception:
             self._terminate(False, "control fault")
             raise
-        if phase == "pickup_hold" and planned_settled:
+        if adaptation_enabled and planned_settled:
             self.hold_ticks += 1
         if self.active is not None and self.active.activated:
             self.active.ticks += 1
+        self._complete_departed_execution()
         if observation.fell:
             self._terminate(False, "fall")
         else:

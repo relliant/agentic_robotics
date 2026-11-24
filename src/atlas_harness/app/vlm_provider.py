@@ -39,6 +39,8 @@ def create_model_client(
         api_key=_required_env(env, str(values.get("api_key_env", "API_KEY"))),
         model=_required_env(env, str(values.get("model_env", "API_MODEL"))),
         stream=bool(values.get("stream", True)),
+        reasoning_effort=_optional_env(env, str(values.get("reasoning_effort_env", "API_REASONING_EFFORT"))),
+        reasoning_summary=_optional_env(env, str(values.get("reasoning_summary_env", "API_REASONING_SUMMARY"))),
     ))
 
 
@@ -56,6 +58,11 @@ def _responses_endpoint(base_url: str, configured_path: Any = None) -> str:
     elif path.rsplit("/", 1)[-1] != "responses":
         path = path + "/responses"
     return urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
+
+
+def _optional_env(environ: Mapping[str, str], name: str) -> str | None:
+    value = environ.get(name)
+    return value if value else None
 
 
 def _required_env(environ: Mapping[str, str], name: str) -> str:
