@@ -1,0 +1,115 @@
+schema_version: 1
+controller: dex3
+sim_only: true
+hardware_calibrated: false
+# Explicit stage semantics: Dex3 has only recorded open and close target presets.
+mode_targets:
+  open: open
+  preshape: open
+  close: close
+  carry: close
+  release: open
+preset_provenance: "HumanoidArena pico_server/data_utils/params.py Dex3 generic open/close presets"
+calibration_description: "Virtual wrist-offset TCPs are uncalibrated planning labels; physical donor mounts are composed separately."
+
+# Seven independently actuated joints per side from the selected Dex3 donor asset.
+# These are simulation targets, not hardware commands.
+hands:
+  left:
+    joint_names:
+      - left_hand_thumb_0_joint
+      - left_hand_thumb_1_joint
+      - left_hand_thumb_2_joint
+      - left_hand_middle_0_joint
+      - left_hand_middle_1_joint
+      - left_hand_index_0_joint
+      - left_hand_index_1_joint
+    joint_limits_rad:
+      left_hand_thumb_0_joint: [-1.0471975511965976, 1.0471975511965976]
+      left_hand_thumb_1_joint: [-0.6108651716189881, 1.0471975511965976]
+      left_hand_thumb_2_joint: [0.0, 1.745329118836275]
+      left_hand_middle_0_joint: [-1.5707963267948966, 0.0]
+      left_hand_middle_1_joint: [-1.745329118836275, 0.0]
+      left_hand_index_0_joint: [-1.5707963267948966, 0.0]
+      left_hand_index_1_joint: [-1.745329118836275, 0.0]
+    open_targets_rad:
+      left_hand_thumb_0_joint: 0.0
+      left_hand_thumb_1_joint: 0.0
+      left_hand_thumb_2_joint: 0.0
+      left_hand_middle_0_joint: 0.0
+      left_hand_middle_1_joint: 0.0
+      left_hand_index_0_joint: 0.0
+      left_hand_index_1_joint: 0.0
+    close_targets_rad:
+      left_hand_thumb_0_joint: 0.0
+      left_hand_thumb_1_joint: 1.0
+      left_hand_thumb_2_joint: 1.74
+      left_hand_middle_0_joint: -1.57
+      left_hand_middle_1_joint: -1.74
+      left_hand_index_0_joint: -1.57
+      left_hand_index_1_joint: -1.74
+    # Existing shared virtual TCP expressed directly in the wrist frame.
+    # The physical donor mount is composed separately, not calibrated by this offset.
+    tcp:
+      parent_link: left_wrist_yaw_link
+      xyz_m: [0.1315, 0.0029999997115406985, -2.8845930144516527e-10]
+      quat_wxyz: [1.0, 0.0, 0.0, 0.0]
+      calibration: uncalibrated
+  right:
+    joint_names:
+      - right_hand_thumb_0_joint
+      - right_hand_thumb_1_joint
+      - right_hand_thumb_2_joint
+      - right_hand_middle_0_joint
+      - right_hand_middle_1_joint
+      - right_hand_index_0_joint
+      - right_hand_index_1_joint
+    joint_limits_rad:
+      right_hand_thumb_0_joint: [-1.0471975511965976, 1.0471975511965976]
+      right_hand_thumb_1_joint: [-1.0471975511965976, 0.6108651716189881]
+      right_hand_thumb_2_joint: [-1.745329118836275, 0.0]
+      right_hand_middle_0_joint: [0.0, 1.5707963267948966]
+      right_hand_middle_1_joint: [0.0, 1.745329118836275]
+      right_hand_index_0_joint: [0.0, 1.5707963267948966]
+      right_hand_index_1_joint: [0.0, 1.745329118836275]
+    open_targets_rad:
+      right_hand_thumb_0_joint: 0.0
+      right_hand_thumb_1_joint: 0.0
+      right_hand_thumb_2_joint: 0.0
+      right_hand_middle_0_joint: 0.0
+      right_hand_middle_1_joint: 0.0
+      right_hand_index_0_joint: 0.0
+      right_hand_index_1_joint: 0.0
+    close_targets_rad:
+      right_hand_thumb_0_joint: 0.0
+      right_hand_thumb_1_joint: -1.0
+      right_hand_thumb_2_joint: -1.74
+      right_hand_middle_0_joint: 1.57
+      right_hand_middle_1_joint: 1.74
+      right_hand_index_0_joint: 1.57
+      right_hand_index_1_joint: 1.74
+    # Existing shared virtual TCP expressed directly in the wrist frame.
+    # The physical donor mount is composed separately, not calibrated by this offset.
+    tcp:
+      parent_link: right_wrist_yaw_link
+      xyz_m: [0.1315, -0.0029999997115406985, -2.8845930144516527e-10]
+      quat_wxyz: [1.0, 0.0, 0.0, 0.0]
+      calibration: uncalibrated
+
+stage_duration_s:
+  open: 0.35
+  preshape: 0.45
+  close: 0.50
+  carry: 0.30
+  release: 0.65
+
+actuator:
+  joint_name_patterns:
+    - ".*_hand_index_.*_joint"
+    - ".*_hand_middle_.*_joint"
+    - ".*_hand_thumb_.*_joint"
+  stiffness: 100.0
+  damping: 10.0
+  armature: 0.1
+  effort_limit: 300.0
+  velocity_limit: 100.0

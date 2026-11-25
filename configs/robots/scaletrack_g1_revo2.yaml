@@ -1,0 +1,8 @@
+schema_version: 1
+robot_id: scaletrack_g1_revo2_physical_links
+body_config: configs/robots/g1_body.yaml
+hand_config: configs/robots/revo2.yaml
+asset_source: scaletrack_revo2
+usd: assets/robots/scaletrack_g1_revo2/scaletrack_g1_29dof_revo2_physical_links.usda
+physical:
+  self_collisions: false
