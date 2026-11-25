@@ -9,14 +9,6 @@ from typing import Any, Mapping
 from .common import make_scene_cfg, make_sim_cfg, required_scene_assets, reset_rigid_object
 
 
-_REQUIRED_TOP_LEVEL = {
-    "schema_version", "id", "source_task_id", "revision", "legacy_box", "instruction",
-    "arena_asset_root", "required_assets", "robot", "physics", "scene", "randomization",
-    "camera", "internal_physical_success", "root_plugin", "semantics", "execution",
-    "capabilities", "inputs",
-}
-
-
 def _bind_ball_material(stage, material_cfg, spawn_material, Usd, UsdPhysics, UsdShade) -> dict[str, object]:
     """Bind the dedicated material on the editable Ball ancestor, then verify colliders."""
     ball_path = "/World/envs/env_0/Ball"
@@ -79,19 +71,23 @@ class FootballSingleTaskPlugin:
     material_binding_diagnostic: Mapping[str, object] | None = field(default=None, init=False)
 
     def __post_init__(self) -> None:
-        unknown = set(self.task) - _REQUIRED_TOP_LEVEL
-        if unknown:
-            raise ValueError(f"Football plugin does not consume task fields: {sorted(unknown)}")
         if self.physics_dt_s != 0.001 or self.substeps_per_control_tick != 20:
             raise ValueError("Football preserves 1 ms × 20 stepping")
         required_scene_assets(self.task, ("ball", "goal"))
-        if set(self.task["scene"]) != {"ball_initial_position_m", "ball_mass_kg", "goal_position_m"}:
-            raise ValueError("Football scene keys differ from consumed source declarations")
-        if set(self.task["randomization"]) != {"ball"} or set(self.task["randomization"]["ball"]) != {"x", "y"}:
+        scene = self.task["scene"]
+        required_scene = {"ball_initial_position_m", "ball_mass_kg", "goal_position_m"}
+        if not isinstance(scene, Mapping) or not required_scene.issubset(scene):
+            raise ValueError("Football scene is missing consumed source declarations")
+        randomization = self.task["randomization"]
+        if not isinstance(randomization, Mapping) or "ball" not in randomization:
+            raise ValueError("Football randomization must declare source ball x/y ranges")
+        ball_randomization = randomization["ball"]
+        if not isinstance(ball_randomization, Mapping) or not {"x", "y"}.issubset(ball_randomization):
             raise ValueError("Football randomization must declare source ball x/y ranges")
         expected = {"goal_origin_x_m", "goal_origin_y_m", "goal_line_width_m", "mouth_x_min_local_m", "mouth_x_max_local_m", "min_ball_center_z_m", "max_ball_center_z_m", "outward_observation_exposes_object_ground_truth"}
-        if set(self.task["internal_physical_success"]) != expected:
-            raise ValueError("Football evaluator keys differ from consumed donor declarations")
+        evaluation = self.task["internal_physical_success"]
+        if not isinstance(evaluation, Mapping) or not expected.issubset(evaluation):
+            raise ValueError("Football evaluator is missing consumed donor declarations")
 
     def make_sim_cfg(self):
         return make_sim_cfg(self.task)

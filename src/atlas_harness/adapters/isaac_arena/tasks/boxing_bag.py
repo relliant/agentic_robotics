@@ -8,14 +8,6 @@ from typing import Any, Mapping
 from .common import make_scene_cfg, make_sim_cfg, required_scene_assets
 
 
-_REQUIRED_TOP_LEVEL = {
-    "schema_version", "id", "source_task_id", "revision", "legacy_box", "instruction",
-    "arena_asset_root", "required_assets", "robot", "physics", "scene", "randomization",
-    "camera", "internal_physical_success", "root_plugin", "semantics", "execution",
-    "capabilities", "inputs",
-}
-
-
 @dataclass(frozen=True)
 class BoxingBagTaskPlugin:
     task: Mapping[str, Any]
@@ -24,22 +16,19 @@ class BoxingBagTaskPlugin:
     substeps_per_control_tick: int
 
     def __post_init__(self) -> None:
-        unknown = set(self.task) - _REQUIRED_TOP_LEVEL
-        if unknown:
-            raise ValueError(f"Boxing plugin does not consume task fields: {sorted(unknown)}")
         if self.physics_dt_s != 0.001 or self.substeps_per_control_tick != 20:
             raise ValueError("Boxing preserves 1 ms × 20 stepping")
         required_scene_assets(self.task, ("room", "boxing_target"))
         randomization = self.task["randomization"]
-        if set(randomization) != {"boxing_target"}:
-            raise ValueError("Boxing randomization must name only boxing_target")
+        if not isinstance(randomization, Mapping) or "boxing_target" not in randomization:
+            raise ValueError("Boxing randomization must declare boxing_target")
         target = randomization["boxing_target"]
         cylinders = target.get("cylinders") if isinstance(target, Mapping) else None
-        if not isinstance(target, Mapping) or set(target) != {"cylinders"} or not isinstance(cylinders, (list, tuple)) or not cylinders:
+        if not isinstance(target, Mapping) or "cylinders" not in target or not isinstance(cylinders, (list, tuple)) or not cylinders:
             raise ValueError("Boxing requires a nonempty list or tuple of source cylinder randomization")
         expected = {"center", "radius", "height_range", "azimuth_range", "yaw_range"}
-        if any(not isinstance(item, Mapping) or set(item) != expected for item in cylinders):
-            raise ValueError("Boxing cylinder randomization keys differ from source declarations")
+        if any(not isinstance(item, Mapping) or not expected.issubset(item) for item in cylinders):
+            raise ValueError("Boxing cylinder randomization is missing required source declarations")
 
     def make_sim_cfg(self):
         return make_sim_cfg(self.task)

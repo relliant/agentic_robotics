@@ -25,10 +25,10 @@ def required_scene_assets(arena_asset_root: str | Path, required_assets: Mapping
         "shelf": "objects/small_warehouse/small_warehouse_box/intreaction_obj/HeavyDutySteelShelving_A06_PR_NVD_01_physics.usd",
     }
     configured = defaults if required_assets is None else dict(required_assets)
-    if set(configured) != set(defaults):
-        raise ValueError("box transport required_assets must name exactly warehouse, box, and shelf")
-    assets = {name: (Path(value).resolve() if Path(value).is_absolute() else (root / value).resolve())
-              for name, value in configured.items()}
+    if not set(defaults) <= set(configured):
+        raise ValueError("box transport required_assets must name warehouse, box, and shelf")
+    assets = {name: (Path(configured[name]).resolve() if Path(configured[name]).is_absolute()
+                     else (root / configured[name]).resolve()) for name in defaults}
     missing = [f"{name}: {path}" for name, path in assets.items() if not path.is_file()]
     if missing:
         raise FileNotFoundError("required original HumanoidArena assets are missing:\n" + "\n".join(missing))
@@ -52,40 +52,28 @@ class BoxTransportTaskPlugin:
             raise ValueError("box transport preserves its effective 1 ms × 20 physics stepping")
 
     def _validate_config(self) -> None:
-        """Reject unconsumed simulator fields rather than treating YAML as decoration."""
-        allowed = {
-            "arena_asset_root", "required_assets", "robot", "physics", "scene", "randomization",
-            "camera", "internal_physical_success", "root_plugin",
-            # Loader-owned task identity/public semantics are intentionally ignored here.
-            "schema_version", "id", "source_task_id", "dataset_alias", "instruction", "revision",
-            "legacy_box", "semantics", "execution", "references", "capabilities", "inputs",
-        }
-        unknown = set(self.task) - allowed
-        if unknown:
-            raise ValueError(f"box plugin does not support task fields: {sorted(unknown)}")
+        """Require consumed inputs without rejecting other task/configuration fields."""
         physics = self.task["physics"]
-        if set(physics) != {"dt_s", "substeps_per_control_tick", "control_dt_s", "static_friction",
-                            "dynamic_friction", "friction_combine_mode", "restitution_combine_mode",
-                            "bounce_threshold_velocity", "friction_correlation_distance"}:
-            raise ValueError("box plugin physics keys differ from its consumed configuration")
+        if not {"dt_s", "substeps_per_control_tick", "control_dt_s", "static_friction",
+                "dynamic_friction", "friction_combine_mode", "restitution_combine_mode",
+                "bounce_threshold_velocity", "friction_correlation_distance"} <= set(physics):
+            raise ValueError("box plugin physics is missing required configuration")
         scene = self.task["scene"]
-        if set(scene) != {"room_scale", "box_scale", "box_mass_kg", "box_initial_position_m", "shelf_initial_position_m"}:
-            raise ValueError("box plugin scene keys differ from its consumed configuration")
+        if not {"room_scale", "box_scale", "box_mass_kg", "box_initial_position_m", "shelf_initial_position_m"} <= set(scene):
+            raise ValueError("box plugin scene is missing required configuration")
         camera = self.task["camera"]
-        if set(camera) - {"link", "prim_name", "offset", "width", "height", "data_types", "update_period_s", "convention", "focal_length", "horizontal_aperture", "focus_distance", "clipping_range_m"}:
-            raise ValueError("box plugin camera keys differ from its consumed configuration")
-        if set(camera.get("offset", {})) != {"xyz_m", "quat_wxyz"}:
-            raise ValueError("box plugin camera offset keys differ from its consumed configuration")
+        if not {"xyz_m", "quat_wxyz"} <= set(camera.get("offset", {})):
+            raise ValueError("box plugin camera offset is missing required configuration")
         randomization = self.task["randomization"]
-        if set(randomization) != {"box", "shelf"}:
+        if not {"box", "shelf"} <= set(randomization):
             raise ValueError("box plugin randomization must declare box and shelf")
         for name in ("box", "shelf"):
-            if set(randomization[name]) != {"x", "y", "z", "yaw_rad"}:
-                raise ValueError(f"box plugin {name} randomization keys differ from its consumed configuration")
+            if not {"x", "y", "z", "yaw_rad"} <= set(randomization[name]):
+                raise ValueError(f"box plugin {name} randomization is missing required configuration")
         evaluator = self.task["internal_physical_success"]
         required_evaluator = {"object", "box_half_extent_m", "active_layer_offset_from_base_support_m", "bottom_height_tolerance_m", "outward_observation_exposes_object_ground_truth"}
-        if set(evaluator) - (required_evaluator | {"target"}) or not required_evaluator <= set(evaluator):
-            raise ValueError("box plugin evaluator keys differ from its consumed configuration")
+        if not required_evaluator <= set(evaluator):
+            raise ValueError("box plugin evaluator is missing required configuration")
         if "target" in evaluator and evaluator["target"] != "shelf_active_layer":
             raise ValueError("box plugin supports only the declared shelf active-layer evaluator target")
 

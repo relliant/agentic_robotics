@@ -260,7 +260,8 @@ def _experiment(a: argparse.Namespace) -> None:
     summary = run_isaac_experiment(
         compiled, client_factory=create_model_client, client_options={"config": config},
         media_scopes=tuple(config.get("media_scope", ())), project_root=PROJECT_ROOT,
-        reference_config=package.reference_config, reference_sources=package.source_references,
+        reference_config=package.reference_config,
+        reference_sources=None if package.definition.control_mode in {1, 2} else package.source_references,
         task_config=a.task_config, robot_profile_config=a.robot_config, task_package=package,
         demo_manifest=package.manifest, sam3_config=a.sam3_config,
         model_trace_output=a.model_trace_output,

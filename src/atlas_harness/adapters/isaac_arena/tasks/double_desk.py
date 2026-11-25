@@ -7,14 +7,6 @@ from typing import Any, Mapping
 from .common import make_scene_cfg, make_sim_cfg, required_scene_assets, reset_rigid_object
 
 
-_REQUIRED_TOP_LEVEL = {
-    "schema_version", "id", "source_task_id", "revision", "legacy_box", "instruction",
-    "arena_asset_root", "required_assets", "robot", "physics", "scene", "randomization",
-    "camera", "internal_physical_success", "root_plugin", "semantics", "execution",
-    "capabilities", "inputs",
-}
-
-
 @dataclass(frozen=True)
 class DoubleDeskTaskPlugin:
     task: Mapping[str, Any]
@@ -23,23 +15,20 @@ class DoubleDeskTaskPlugin:
     substeps_per_control_tick: int
 
     def __post_init__(self) -> None:
-        unknown = set(self.task) - _REQUIRED_TOP_LEVEL
-        if unknown:
-            raise ValueError(f"DoubleDesk plugin does not consume task fields: {sorted(unknown)}")
         if self.physics_dt_s != 0.001 or self.substeps_per_control_tick != 20:
             raise ValueError("DoubleDesk preserves 1 ms × 20 stepping")
         required_scene_assets(self.task, ("room", "hammer", "basket"))
-        if set(self.task["scene"]) != {
+        if not {
             "room_scale", "hammer_mass_kg", "hammer_initial_position_m",
             "hammer_initial_quaternion_wxyz", "basket_initial_position_m",
             "basket_initial_quaternion_wxyz", "basket_scale",
-        }:
-            raise ValueError("DoubleDesk scene keys differ from consumed source declarations")
-        if set(self.task["randomization"]) != {"hammer", "basket"}:
+        } <= set(self.task["scene"]):
+            raise ValueError("DoubleDesk scene is missing required source declarations")
+        if not {"hammer", "basket"} <= set(self.task["randomization"]):
             raise ValueError("DoubleDesk randomization must declare hammer and basket")
         for name, keys in (("hammer", {"x", "y", "z"}), ("basket", {"x", "y", "z", "yaw_rad"})):
-            if set(self.task["randomization"][name]) != keys:
-                raise ValueError(f"DoubleDesk {name} randomization keys differ from consumed declarations")
+            if not keys <= set(self.task["randomization"][name]):
+                raise ValueError(f"DoubleDesk {name} randomization is missing required declarations")
 
     def make_sim_cfg(self):
         return make_sim_cfg(self.task)

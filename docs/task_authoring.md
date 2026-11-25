@@ -107,7 +107,7 @@ mode 1/2 可使用 `inputs: {}`；已有 task 的 motion/catalog/demo 声明在�
 - 插值结束后持续闭环保持，仍推理 actor、执行手命令、推进 physics 和 capture；这不是到达判断、成功或 mode 7 的 terminal wait。fast 是否启用仍由 profile＋attempt 决定，不能因插值结束自动停用。
 - 实测 pose、模型 goal、interpolated nominal、bias、residual 与最终 command 分开公开；图像与实测姿态来自同一次 observation。累计 bias 使用 episode 初始实测 pelvis 朝向作为固定存储锚点，不随身体转动拖动世界目标；这不是 mode 1 的隐藏 pelvis 目标。retry 不 reset 世界／目标时钟／手命令／tracker history；explicit release 仍按速率平滑释放。
 
-本次只完成接口／真实 CPU checkpoint／fake 模型与反馈验证，没有真实服务或 mode 1/2 原场景物理成功证据；cuRobo IK／MotionGen 不在该执行路径内。
+首次实现阶段只完成接口／真实 CPU checkpoint／fake 模型与反馈验证。随后三项真实编译及重跑的失败边界见[当前实施状态](/home/sia_luo/Project/agentic_robotics/docs/implementation_status.md)：仍无 mode 1/2 原场景物理成功证据；cuRobo IK／MotionGen 不在该执行路径内。
 
 ### 官方七任务配置
 
@@ -214,7 +214,9 @@ CLI 的可选 positional manifest、`--reference ID=PATH`、`--reference-config 
 
 `robot.initial_quaternion_wxyz` 可选，必须是有限、近单位（范数误差 ≤1e-5）的四维 wxyz 数值；新任务构造 helper 归一化后用于初始世界朝向。缺省不会向配置写入默认值或改变旧 digest。它不改变身体默认关节角或执行中姿态。
 
-场景必须提供共享 adapter 所需的 robot 与 RGB-D camera 接口。插件不能调用另一套 `env.step` 或额外 simulation.step。IsaacArenaAdapter 始终是唯一 stepper。按插件需求配置 `required_assets` 与私有 `plugin_config`；插件应验证所有支持字段，未知字段报错，不静默忽略。
+场景必须提供共享 adapter 所需的 robot 与 RGB-D camera 接口。插件不能调用另一套 `env.step` 或额外 simulation.step。IsaacArenaAdapter 始终是唯一 stepper。按插件需求配置 `required_assets` 与私有 `plugin_config`。
+
+**插件只校验自己消费的必需输入与既有数值／物理约束，不再对整份配置另设未知字段白名单。** 共享 loader 已识别的 `control_mode` 等元数据不能因插件旧字段表而再次被拒绝；嵌套配置允许额外未消费字段，`required_assets` 只解析／检查该插件实际需要的资产。缺必需字段、必需文件缺失或已消费的值非法仍报错；忽略额外字段不意味着它获得执行效果。上游任务 schema、mode／身份／digest 校验没有放宽，任务专有扩展可放在已有 `plugin_config` 内。Warehouse 的 `randomization.obstacles`、Sofa 的 `randomization.cartons` 是物理对象枚举，新增条目表示新增对象而不是额外元数据，仍需完整对象配置。
 
 AppLauncher 启动后才导入需要 Isaac 的插件。inspect 不执行插件，因而不会证明插件可导入或其私有 schema 正确。模型只接收显式 public_context，不接收整份 YAML、随机化状态、私有评价几何、source 本机路径或秘密。
 

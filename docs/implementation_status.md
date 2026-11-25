@@ -6,7 +6,36 @@
 
 **当前动作接纳规则（同日后续明确覆盖）：** 用户要求“动作不新鲜也没关系，直接接受动作”“取消所有门控”。已删除模型动作/证据年龄、辅助复核否决、抓握/支持/释放/完成前置、25 HOLD tick、阶段/手命令配对、参考支撑/后继/stop图资格和retry次数上限。保留实际来源/帧时间对应、当前episode/attempt/spec身份、动作schema、有限数值/物理范围、连续执行、背压、显式取消和跌倒终止。unknown仍是unknown，但不是项目否决动作的许可规则。后文旧规则及旧fixture仅作历史记录。修复本身没有启动Isaac/API；用户随后要求原场景全流程录像，第四次debug已实际接纳并激活1个模型动作，但在815tick/16.30秒的BIMANUAL_REACH阶段跌倒。等待参考的累计yaw未改，完整任务仍未成功；详见后文第四次运行结果。
 
-## 固定 ScaleBFM mode 1／2／7 已实现并通过离线接线验证（2026-11-25）
+## 稀疏三项重跑未完成；插件重复字段门控已删除（2026-11-25）
+
+用户要求“重跑3任务仿真，补齐录像入口的control-mode参数”，随后要求删除任务插件不必要的新增字段拒绝，而不是逐个补白名单。共享 recorder 已接入 `--control-mode {1,2,7}`、独立双手与稀疏目标公开状态，并在 source 环境后保留既定 xhigh／auto；composition 时不提前读取未 reset 的 target 状态。正式 Dex3、各一次 fresh-model debug-only、episodes1／seed17，按 DoubleDesk1 → Box2 → Door2 串行启动，未追加 Football／main／Revo2。
+
+[重跑失败诊断](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/sparse-three-task-rerun-20261125.c2Jhc1sc/failure_diagnosis/result_analysis.md)：
+
+- 三项真实语义编译均成功、segments=[]，每项7条公开记录及完整 status；上一轮 CLI None→{} 错误已跨过。DoubleDesk／Box 启动 AppLauncher 后分别被旧插件顶层字段表拒绝 `control_mode`，尚未构造任务 SimulationContext／scene／控制。两项 native/child0、outer1，无 EpisodeResult／视频；Kit exit0不代表成功。
+- Door 实际进入 mode2／SparseTargets、正式 Dex3 场景／控制／运行期模型请求。末端日志先报 `Subscription cannot be changed during the event call`，再出现 Carb Mutex 递归断言；缺 capture_manifest／EpisodeResult／supervisor_summary／post-provenance，未正常最终化。具体触发调用方未知，不能归因为用户取消、工具 timeout、投影／spacing或模型任务失败。
+- Door 双原片各123帧、50Hz、PTS0..2.44s，完整解码和逐帧PTS通过，但只是部分 episode；最后公开receipt tick106不是最终物理tick。实际首帧能见机器人／门，机器人RGB能见把手，不证明全程可见。运行期trace未完成，reviewer validated_action不能当作planner动作激活。
+- 三项模型 finish／独立评价均未知／未评价，不写false。批次缺 batch_result／batch_closed，不补造正常关闭。无运行中native／recorder／本批runner／encoder；没有自动重跑、公开渲染或Mac交付。修改前141项prelaunch/current一致；DoubleDesk／Box各110项pre/post/current一致，Door只有pre/current、post缺失。
+
+**按最新要求删除插件层额外键门控。** 仅改 DoubleDesk、Box、Boxing、Football 与 common 五个生产文件：删除顶层白名单，将嵌套 exact-key 检查改为必需键检查，资产仅解析各插件所需名称。不再为 `control_mode` 添加特例。保留必需字段、既有类型／有限值／物理约束和独立评价；上游loader的schema／mode／identity仍验证。未消费字段被忽略不意味着实现了功能，物理对象枚举也不变成任意metadata map。任务YAML、资产、P/I、actor、fast／projection和Door原生逻辑未改。旧诊断中“补白名单、保留其余未知字段拒绝”的建议已被用户此要求取代，保留原诊断作为历史记录。
+
+[修复报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/plugin-field-gates-20261125.l2E2HxyY/repair_report_zh.md)及[主线程工厂回归](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/plugin-field-gates-20261125.l2E2HxyY/after/factory_matrix_results.json)：真实loader／resolver／load_task_plugin／配置生成覆盖七任务×mode1/2/7共21组；同21组扩展配置可接纳、全部生成字段与合法baseline一致。14组默认／显式mode7任务机器人组合的identity及before/current配置保持；复现8个旧control_mode错误，83个负例保持拒绝，35个未改行为函数AST相同。网络／子进程／Torch／native导入有禁止哨兵；Isaac配置类是严格stand-in，非原生场景。首版fixture误在Warehouse物理对象枚举中插入metadata导致缺字段失败，错误与源码保留，最终仅修fixture，不改场景逻辑。
+
+[27项CLI／静态检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/plugin-field-gates-20261125.l2E2HxyY/after/static_results.json)通过；[范围与原始证据核验](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/plugin-field-gates-20261125.l2E2HxyY/after/final_scope_results.json)确认141个冻结输入中仅五个插件源码变化、其余136项不变，旧30文件和本轮34文件size／SHA均保持。文档是修后更新，不重写native输入hash。**本修复阶段未启动API／Isaac，未修复或验证Door原生断言；离线工厂通过不是稀疏物理稳定或任务成功。**
+
+## 稀疏模式第一轮真实启动：编译通过，原生前接线失败（2026-11-25；以下为重跑前记录）
+
+用户随后要求 mode1 双桌拿锤子、mode2 搬箱、mode2 修复后的开门各跑一遍确认链路。采用正式Dex3 profile，严格按 double_desk→box_transport→open_door 各一次 fresh-model debug-only；[三项结果](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/sparse-three-task-native-20261125.ba5xel2f/result_analysis.md)已经关闭，**三项均未进入Isaac／物理／控制，不能确认链路可用**。没有追加Football、main、Revo2或自动重跑。
+
+- 三项真实语义TaskCompiler均通过，segments=[]，task/digest/mode精确匹配；每项一个已完成的归档请求与provider response ID、7条公开记录，合计21条，三份status均complete/errors=[]/dropped0。编译媒体帧数和工具调用均0，不是视觉闭环。服务未提供公开reasoning summary，不补造。
+- 随后同报 `sparse control modes do not accept source references or a reference catalog`。CLI将稀疏包内部的空source map `{}` 传给runtime二次加载，而loader把任何非None参数视为显式reference覆盖。错误在原生launch调用之前，非服务错误、非物理跌倒、非Door投影故障。三个child/outer都是1/1；batch exit0只表示编排收尾。
+- 无EpisodeResult／native metadata／capture／MP4，model finish与独立geometry均未评价，不写false冒充实际评价；没有新视频渲染或Mac交付。[证据审计](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/sparse-three-task-native-20261125.ba5xel2f/attempt_evidence_audit.json)与[30文件hash清单](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/sparse-three-task-native-20261125.ba5xel2f/attempt_evidence_manifest.json)保留失败。
+- [主代理关闭核验](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/sparse-three-task-native-20261125.ba5xel2f/main_native_closure_verification.json)确认修复前141项pre/post/current输入hash完全一致、无原生／recorder残留，Corplink inactive/dead/MainPID0。
+- 关闭后仅窄改CLI转发：mode1/2传reference_sources=None，mode7原map不变；不放宽loader，不改物理／actor／fast／任务。此前离线检查漏掉了真实CLI→runtime→loader二次加载接缝。[8项静态复核](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/sparse-three-task-native-20261125.ba5xel2f/postfix_static_checks/results.json)通过；修正文档前141项中只CLI变化。修后原生尚未重跑，稀疏原生稳定／任务成功和Door修复原生效果仍未验证。
+
+[最终增强回归与主代理独立执行](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/sparse-three-task-native-20261125.ba5xel2f/cli_handoff_offline/parent_verification.json)通过真实CLI main／parser→runtime→loader二次加载：修前3项均捕获None→{}并重现同一错误，修后3项均None→None并到达AppLauncher前的故意停止哨兵；可见入口、不带headless。显式reference/catalog负例、非法mode3与修前／当前mode7默认／显式选择的CLI转发保持。编译边界是归档identity加最小compiled替身，非新编译证据；provider/compiler/catalog/preparation及主代理motion loader均设禁止调用，未加载原生模块或Torch。v1局限保留。检查无新增API／Isaac，不能替代修后原生验证。
+
+## 固定 ScaleBFM mode 1／2／7 已实现并通过离线接线验证（2026-11-25；以下为首次真实启动前的实现阶段）
 
 用户批准[实施计划](/home/sia_luo/.claude/plans/fluffy-humming-goose.md)：同时支持 mode 1 双 TCP 世界位姿、mode 2 双 TCP＋pelvis，以及兼容的默认 mode 7 全身 reference；**每个 application 固定一种模式，关闭／重建才能切换**。本项只授权实现与离线验证，未调用真实模型服务、Isaac 或硬件，也未接入 cuRobo IK／第二身体控制器。后文历史原生结果不因本次修改重新解释。
 
@@ -18,9 +47,11 @@
 
 **最终离线证据：** [验证目录](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/sparse-modes-20261125.efy4q3v8/final-_hqlev7b)与[汇总](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/sparse-modes-20261125.efy4q3v8/final-_hqlev7b/verification.json)。实际 spawned fake TaskCompiler／角色 worker／parser／dispatcher，加真实冻结 CPU checkpoint 和假反馈，mode1 Dex3／mode2 Revo2 分别走目标、单手更新、保持、slow revision、retry、finish；另测 abort、取消与故障，共186／181／156／4／4个假反馈 ticks。均只 reset 一次、无残留新子进程；fake 独立 geometry 均 false，模型 finish 不是物理成功。主链的 tracking profile 不启用 fast，另用真实控制模块验证适应、c/n/u/x/next-c、TCP往返、固定锚点、吸收与 explicit release。105项运行源码／配置前后hash不变；29项CLI help/status、七任务×三模式inspect、compileall与diff-check全部exit0。
 
-[独立 tracker／目标数值检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/sparse-modes-20261125.efy4q3v8/targets/verification.json)验证 mode1/2 inactive槽扰动不改变输出，独立 task267 特征误差≤2.3842e-7；近π且非零速度的中途换目标，位置／角速度有限差分误差分别≤1.5587e-6／5.8950e-6（epsilon=1e-5s）。mode7 对实际 before tracker 进行5次变动 future／历史的配对 CPU 调用，raw、target、history全相同；before快照与HEAD tracker SHA一致。另有[mode7 terminal-wait／bridge／active-observe回归](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/sparse-modes-20261125.efy4q3v8/mode7_ported/results.json)、same-ID repeat 与实际CPU 1→2→7→1 application生命周期／错scope snapshot拒绝检查。旧fixture接口漂移和首轮 unavailable-tool 失败证据保留，不恢复已删 caps/gates。
+[独立 tracker／目标数值检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/sparse-modes-20261125.efy4q3v8/targets/verification.json)验证 mode1/2 inactive槽扰动不改变输出，独立 task267 特征误差≤2.3842e-7；近π且非零速度的中途换目标，位置／角速度有限差分误差分别≤1.5587e-6／5.8950e-6（epsilon=1e-5s）。mode7 对实际 before tracker 进行5次变动 future／历史的配对 CPU 调用，raw、target、history全相同；before快照与HEAD tracker SHA一致。另有[mode7 terminal-wait／bridge／active-observe回归](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/sparse-modes-20261125.efy4q3v8/mode7_ported/results.json)、same-ID repeat 与实际CPU 1→2→7→1 application生命周期／错scope snapshot拒绝检查。旧fixture接口漂移和首轮 unavailable-tool 失败证据保留，不恢复已删 caps/gates。[Mode7 learner scope v2检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/sparse-modes-20261125.efy4q3v8/final_scope/results_v2.json)从真实before／current runtime AST执行scope构造／hash，以实际task或profile选定配置比较14组，canonical字段与SHA均一致；不是完整历史runtime重跑。早期手写公式／统一Revo2输入的v1仅为中间证据，不作为该结论依据。
 
-**范围边界：** 本项未改物理／资产／增益／P-I映射／学习网络、loss或探索设置。134项 dirty-tree baseline 中另发现共享投影的并行 Door 修复，且CLAUDE／本文含并行Door文档更新；这些不归为本项修改、不回滚。最终检查使用当时当前投影。CPU／假模型／假反馈与静态检查均不证明 mode1/2 原生站稳、抓取或任务成功；本次没有新视频或Mac交付。
+[公开trace审计](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/sparse-modes-20261125.efy4q3v8/final-_hqlev7b/public_trace_audit.json)通过28个JSONL／564事件和28个complete状态（errors=[]／dropped=0），parent receipt均匹配实际worker事件、identity变更与revision激活对应。归档complete不表示abort／取消／控制故障变为任务成功；敏感内容哨兵扫描没有匹配，未读取.env。另有mode1/2各20000tick的纯目标源保持／晚到新目标连续性检查，无actor／physics，不代表长期站稳。
+
+**范围边界：** 本项未改物理／资产／增益／P-I映射／学习网络、loss或探索设置。134项 dirty-tree baseline 中另发现共享投影的并行 Door 修复，且CLAUDE／本文含并行Door文档更新；这些不归为本项修改、不回滚。最终检查使用当时当前投影。CPU／假模型／假反馈与静态检查均不证明 mode1/2 原生站稳、抓取或任务成功；本次没有新视频或Mac交付。完整说明见[本项实施报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/sparse-modes-20261125.efy4q3v8/implementation_report_zh.md)。
 
 ## 六项既有录像已交付 Mac；后续 Door／Football 验证请求（2026-11-25）
 

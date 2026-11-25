@@ -17,11 +17,13 @@ def required_scene_assets(task: Mapping[str, Any], names: tuple[str, ...] | list
     root = Path(str(task["arena_asset_root"])).resolve()
     configured = dict(task["required_assets"])
     expected = set(names)
-    if set(configured) != expected:
-        raise ValueError(f"required_assets must name exactly {sorted(expected)}")
+    missing_names = expected - set(configured)
+    if missing_names:
+        raise ValueError(f"required_assets is missing required names: {sorted(missing_names)}")
     assets = {
-        name: (Path(str(value)).resolve() if Path(str(value)).is_absolute() else (root / str(value)).resolve())
-        for name, value in configured.items()
+        name: (Path(str(configured[name])).resolve() if Path(str(configured[name])).is_absolute()
+               else (root / str(configured[name])).resolve())
+        for name in names
     }
     missing = [f"{name}: {path}" for name, path in assets.items() if not path.is_file()]
     if missing:
