@@ -11,7 +11,7 @@ from typing import Any, Mapping
 import numpy as np
 import yaml
 
-from atlas_harness.core.geometry import quaternion_rotate, quaternion_yaw, rotate_se2
+from atlas_harness.core.geometry import quaternion_conjugate, quaternion_multiply, quaternion_rotate, quaternion_yaw, rotate_se2
 from atlas_harness.core.reference_entry import StartupEntryConfig, build_startup_entry
 from atlas_harness.core.reference_manager import ReferenceFrame, align_motion_se2
 from atlas_harness.core.grounding import RgbdFrame
@@ -54,7 +54,7 @@ class TrackingLoop:
     """
     def __init__(self, simulator, tracker, references, hands: Mapping[str, Any],
                  hand_config: Mapping[str, Any], actor_controller, learner_worker,
-                 *, pending_capacity: int = 4096, max_reference_bias_m: float | None = None,
+                 *, pending_capacity: int = 4096,
                  startup_entry: StartupEntryConfig | None = None, startup_fk=None):
         import torch
         if pending_capacity < 1:
@@ -63,6 +63,17 @@ class TrackingLoop:
             raise ValueError("both named hand controllers are required")
         self.torch = torch
         self.simulator, self.tracker, self.references = simulator, tracker, references
+        self._control_mode = getattr(tracker, "mode", 7)
+        self.targets = None
+        if self.control_mode in (1, 2):
+            from atlas_harness.core.sparse_targets import SparseTargets
+            if references is not None or startup_entry is not None or startup_fk is not None:
+                raise ValueError("sparse control must not own a motion catalog or startup bridge")
+            self.targets = SparseTargets(self.control_mode)
+        elif self.control_mode != 7 or references is None:
+            raise ValueError("control requires mode 1/2 targets or mode 7 references")
+        self._bias_anchor = None
+        self._last_nominal_tcp = None
         if startup_entry is not None and not callable(startup_fk):
             raise ValueError("startup reference interpolation requires an explicit FK callable")
         self.startup_entry, self.startup_fk = startup_entry, startup_fk
@@ -78,24 +89,51 @@ class TrackingLoop:
         self._active_attempt = False
         self._control_fault = False
         self._last_commanded_tcp = None
-        self._wrist_names = tuple(hand_config["hands"][s]["mount"]["parent_link"] for s in ("left", "right"))
+        self._wrist_names = tuple(
+            hand_config["hands"][s].get("mount", hand_config["hands"][s]["tcp"])["parent_link"]
+            for s in ("left", "right"))
         self._wrist_tcp_offsets = np.stack([self._offset(s) for s in ("left", "right")])
-        # Actor bounds are per coordinate; editing bounds are per-hand norms.
-        limit = np.sqrt(3) * self.actor.config.residual_limit if max_reference_bias_m is None else max_reference_bias_m
-        self.bias = TcpReferenceBias(max_displacement=limit)
+        self._wrist_tcp_quaternions = np.stack([self._tcp_rotation(s) for s in ("left", "right")])
+        self.bias = TcpReferenceBias()
         self.planned_offset = PlannedTcpOffset()
 
     @property
+    def control_mode(self) -> int:
+        return self._control_mode
+
+    @property
     def planned_tcp_state(self) -> dict:
+        if self.targets is not None:
+            return self.targets.status
         return self.planned_offset.state(tick=self.tick_index)
+
+    @property
+    def target_status(self) -> dict:
+        if self.targets is None:
+            return {}
+        bias = self.bias.world_offsets(self._bias_anchor[None], np.asarray([self.tick_index]))[0]
+        return {**self.targets.status, "bias_world_m": bias.tolist(),
+                "last_nominal_tcp_world_m": (None if self._last_nominal_tcp is None
+                                             else self._last_nominal_tcp.reshape(2, 3).tolist()),
+                "residual_world_m": self.actor.residual.detach().cpu().reshape(2, 3).tolist(),
+                "last_commanded_tcp_world_m": (None if self.commanded_tcp is None
+                                               else self.commanded_tcp.reshape(2, 3).tolist()),
+                "last_command_tick": None if self.commanded_tcp is None else self.tick_index - 1}
+
+    def set_world_targets(self, targets: Mapping, *, duration_s: float | None = None) -> None:
+        if self.targets is None:
+            raise ValueError("world targets require a sparse control mode")
+        self.targets.set_targets(targets, duration_s=duration_s)
 
     def set_planned_tcp_offset(self, target: np.ndarray) -> None:
         """Called at actual skill entry, never when the model merely queues it."""
+        if self.targets is not None:
+            raise ValueError("sparse world targets cannot mix reference-local offsets")
         self.planned_offset.set_target(target, tick=self.tick_index)
 
     @property
     def tick_index(self) -> int:
-        return self.references.elapsed_ticks
+        return (self.references if self.targets is None else self.targets).elapsed_ticks
 
     @property
     def commanded_tcp(self) -> np.ndarray | None:
@@ -103,10 +141,38 @@ class TrackingLoop:
 
     def _offset(self, side: str) -> np.ndarray:
         from scipy.spatial.transform import Rotation
-        mount = self.hand_config["hands"][side]["mount"]
-        tcp = self.hand_config["hands"][side]["tcp"]
+        hand = self.hand_config["hands"][side]
+        tcp = hand["tcp"]
+        if "mount" not in hand:
+            return np.asarray(tcp["xyz_m"], dtype=float)
+        mount = hand["mount"]
         rotation = Rotation.from_euler("xyz", mount["rpy_rad"])
         return np.asarray(mount["xyz_m"]) + rotation.apply(np.asarray(tcp["xyz_m"]))
+
+    def _tcp_rotation(self, side: str) -> np.ndarray:
+        from scipy.spatial.transform import Rotation
+        hand = self.hand_config["hands"][side]
+        quaternion = TcpReferenceBias._normalized_quaternions(
+            np.asarray(hand["tcp"]["quat_wxyz"], dtype=float)[None])[0]
+        if "mount" in hand:
+            xyzw = Rotation.from_euler("xyz", hand["mount"]["rpy_rad"]).as_quat()
+            quaternion = quaternion_multiply(xyzw[[3, 0, 1, 2]], quaternion)
+        return quaternion
+
+    def measured_poses_world(self, observation) -> dict:
+        """Robot link/TCP poses only, tied to the supplied observation, never object GT."""
+        poses = {}
+        points = self._tcp(observation).reshape(2, 3)
+        for index, (side, name) in enumerate(zip(("left", "right"), self._wrist_names)):
+            rotation = quaternion_multiply(observation.body_pose_w[name][1], self._wrist_tcp_quaternions[index])
+            rotation = TcpReferenceBias._normalized_quaternions(rotation[None])[0]
+            poses[f"{side}_tcp"] = {"position_m": points[index].tolist(),
+                                     "quaternion_wxyz": rotation.tolist()}
+        root_quat = TcpReferenceBias._normalized_quaternions(
+            np.asarray(observation.root_quaternion_wxyz)[None])[0]
+        poses["pelvis"] = {"position_m": np.asarray(observation.root_position_w).tolist(),
+                           "quaternion_wxyz": root_quat.tolist()}
+        return poses
 
     def _state(self, observation):
         from atlas_harness.adapters.scalebfm.types import RobotState
@@ -123,14 +189,15 @@ class TrackingLoop:
             points.append(position + quaternion_rotate(quaternion, offset))
         return np.asarray(points).reshape(6)
 
-    def perception_capture(self, *, episode_id: int, spec_version: int) -> tuple[RgbdFrame, np.ndarray]:
+    def perception_capture(self, *, episode_id: int, spec_version: int, include_poses: bool = False):
         """Copy camera and measured TCP from one observation, never current targets."""
         if self.observation is None:
             raise RuntimeError("start_episode must precede perception capture")
         if abs(self.observation.sim_time_s - self.observation.rgbd.sim_time_s) > 1e-9:
             raise ValueError("camera and measured robot state must share capture time")
         frame = frame_from_observation(self.observation, episode_id=episode_id, spec_version=spec_version)
-        return frame, self._tcp(self.observation).reshape(2, 3).copy()
+        capture = (frame, self._tcp(self.observation).reshape(2, 3).copy())
+        return (*capture, self.measured_poses_world(self.observation)) if include_poses else capture
 
     def start_episode(self) -> None:
         if self.pending or self._active_attempt:
@@ -138,7 +205,13 @@ class TrackingLoop:
         self._initial_reference_pending = False
         self.observation = self.simulator.reset_episode()
         self.tracker.reset(self._state(self.observation))
-        self._initial_reference_pending = True
+        self._initial_reference_pending = self.targets is None
+        if self.targets is not None:
+            poses = self.measured_poses_world(self.observation)
+            self._bias_anchor = np.asarray(poses["pelvis"]["quaternion_wxyz"]).copy()
+            if self.control_mode == 1:
+                del poses["pelvis"]
+            self.targets.reset(poses)
         for hand in self.hands.values():
             hand.reset()
         self.actor.reset_residual()
@@ -146,6 +219,7 @@ class TrackingLoop:
         self.planned_offset.reset()
         self._control_fault = False
         self._last_commanded_tcp = None
+        self._last_nominal_tcp = None
         # Learner/worker and replay intentionally survive this reset. The task
         # starts its initial reference explicitly; attempts never call start().
 
@@ -223,9 +297,12 @@ class TrackingLoop:
         residual = self.actor.residual.detach().cpu().numpy().reshape(2, 3)
         if not np.any(residual):
             return
-        motion = self.references.motion
-        root_index = motion.body_names.index(str(motion.metadata.get("root_body", "pelvis")))
-        root_quat = self.references.current().body_quat[root_index]
+        if self.targets is None:
+            motion = self.references.motion
+            root_index = motion.body_names.index(str(motion.metadata.get("root_body", "pelvis")))
+            root_quat = self.references.current().body_quat[root_index]
+        else:
+            root_quat = self._bias_anchor
         self.bias.absorb(residual, root_quat, tick=self.tick_index)
         # Clearing is safe only after the same offset is owned by the reference.
         self.actor.reset_residual()
@@ -236,6 +313,25 @@ class TrackingLoop:
         self.bias.release(tick=self.tick_index, duration_ticks=duration_ticks,
                           max_step_m=self.actor.config.residual_rate_limit)
 
+    def _sparse_window(self, names):
+        window = self.targets.future(6)
+        # Unselected slots are finite tensor placeholders, not body targets.
+        positions = np.zeros((6, len(names), 3))
+        rotations = np.zeros((6, len(names), 4))
+        rotations[..., 0] = 1.0
+        for side, name, offset, rotation in zip(
+                ("left", "right"), self._wrist_names, self._wrist_tcp_offsets, self._wrist_tcp_quaternions):
+            index = names.index(name)
+            tcp_pos = np.asarray([frame[f"{side}_tcp"]["position_m"] for frame in window])
+            tcp_quat = np.asarray([frame[f"{side}_tcp"]["quaternion_wxyz"] for frame in window])
+            rotations[:, index] = quaternion_multiply(tcp_quat, quaternion_conjugate(rotation))
+            positions[:, index] = tcp_pos - quaternion_rotate(rotations[:, index], offset)
+        if self.control_mode == 2:
+            index = names.index("pelvis")
+            positions[:, index] = [frame["pelvis"]["position_m"] for frame in window]
+            rotations[:, index] = [frame["pelvis"]["quaternion_wxyz"] for frame in window]
+        return positions, rotations
+
     def tick(self, *, adaptation_enabled: bool, hand_stages: Mapping[str, str]):
         from atlas_harness.adapters.scalebfm.types import FutureReference
         if self.observation is None:
@@ -245,26 +341,33 @@ class TrackingLoop:
         self._initial_reference_pending = False
         if set(hand_stages) != {"left", "right"} or any(not isinstance(stage, str) or not stage for stage in hand_stages.values()):
             raise ValueError("hand_stages must provide nonempty left and right commands")
-        adaptation = bool(adaptation_enabled) and not self.references.waiting_for_continuation
+        adaptation = bool(adaptation_enabled) and (
+            self.targets is not None or not self.references.waiting_for_continuation)
         if adaptation and not self._active_attempt:
             raise RuntimeError("residual adaptation requires an active attempt")
-        window = self.references.future(6)
-        if len(window) != 6:
-            raise RuntimeError("reference manager must provide a complete six-frame control window")
-        motion = self.references.motion
         names = tuple(self.tracker.body_names)
-        if set(motion.body_names) != set(names) or len(motion.body_names) != len(names):
-            raise ValueError("reference and tracker must name the same bodies")
-        order = [motion.body_names.index(name) for name in names]
-        positions = np.stack([f.body_pos[order] for f in window]).copy()
-        rotations = np.stack([f.body_quat[order] for f in window]).copy()
-        root_index = names.index(str(motion.metadata.get("root_body", "pelvis")))
+        if self.targets is None:
+            window = self.references.future(6)
+            if len(window) != 6:
+                raise RuntimeError("reference manager must provide a complete six-frame control window")
+            motion = self.references.motion
+            if set(motion.body_names) != set(names) or len(motion.body_names) != len(names):
+                raise ValueError("reference and tracker must name the same bodies")
+            order = [motion.body_names.index(name) for name in names]
+            positions = np.stack([f.body_pos[order] for f in window]).copy()
+            rotations = np.stack([f.body_quat[order] for f in window]).copy()
+            root_index = names.index(str(motion.metadata.get("root_body", "pelvis")))
+            bias_rotations = rotations[:, root_index]
+        else:
+            positions, rotations = self._sparse_window(names)
+            bias_rotations = np.broadcast_to(self._bias_anchor, (6, 4))
         wrist_indices = [names.index(name) for name in self._wrist_names]
         if not adaptation:
             self.absorb_adaptation_residual()
         clocks = self.tick_index + np.arange(6)
-        offsets = (self.bias.world_offsets(rotations[:, root_index], clocks)
-                   + self.planned_offset.world_offsets(rotations[:, root_index], clocks))
+        offsets = self.bias.world_offsets(bias_rotations, clocks)
+        if self.targets is None:
+            offsets = offsets + self.planned_offset.world_offsets(bias_rotations, clocks)
         for side, idx in enumerate(wrist_indices):
             positions[:, idx] += offsets[:, side]
         nominal = np.stack([positions[0, idx] + quaternion_rotate(rotations[0, idx], offset)
@@ -305,5 +408,6 @@ class TrackingLoop:
                                  self.attempt_kind, self.tick_index))
         self.observation = following
         self._last_commanded_tcp = commanded.copy()
-        self.references.tick()
+        self._last_nominal_tcp = nominal.copy()
+        (self.references if self.targets is None else self.targets).tick()
         return following

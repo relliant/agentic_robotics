@@ -8,8 +8,8 @@ from typing import Any, Mapping, Sequence
 import numpy as np
 
 from .geometry import (angular_velocity, apply_se2, compose_se2, continuous_quaternions,
-                       interpolate_quaternions, quaternion_multiply, quaternion_yaw,
-                       rotate_se2, yaw_quaternion)
+                       interpolate_quaternions, quaternion_conjugate, quaternion_multiply,
+                       quaternion_rotate, quaternion_yaw, rotate_se2, yaw_quaternion)
 
 REFERENCE_HZ = 50.0
 FUTURE_FRAMES = 6
@@ -85,6 +85,42 @@ class ReferenceMotion:
     def frame_count(self) -> int:
         return len(self.timestamps)
 
+    def kinematic_summary(self) -> dict[str, Any]:
+        """Describe actual sampled robot motion; contact and task meaning stay unknown."""
+        root_name = self.metadata.get("root_body", "pelvis")
+        root = None
+        if isinstance(root_name, str) and root_name in self.body_names:
+            index = self.body_index(root_name)
+            quaternions = self.body_quat[:, index]
+            yaw = np.unwrap(quaternion_yaw(quaternions))
+            relative_yaw = yaw - yaw[0]
+            displacement = quaternion_rotate(
+                quaternion_conjugate(quaternions[0]),
+                self.body_pos[:, index] - self.body_pos[0, index],
+            )
+            root = {
+                "body_name": root_name,
+                "yaw_delta_rad": float(relative_yaw[-1]),
+                "yaw_min_relative_rad": float(relative_yaw.min()),
+                "yaw_max_relative_rad": float(relative_yaw.max()),
+                "yaw_span_rad": float(np.ptp(relative_yaw)),
+                "displacement_initial_root_m": displacement[-1].tolist(),
+                "position_min_initial_root_m": displacement.min(axis=0).tolist(),
+                "position_max_initial_root_m": displacement.max(axis=0).tolist(),
+            }
+        return {
+            "frame_count": self.frame_count,
+            "first_sample_s": float(self.timestamps[0]),
+            "last_sample_s": float(self.timestamps[-1]),
+            "sample_span_s": float(self.timestamps[-1] - self.timestamps[0]),
+            "root": root,
+            "joints_rad": {
+                name: {"start": float(values[0]), "end": float(values[-1]),
+                       "min": float(values.min()), "max": float(values.max())}
+                for name, values in zip(self.joint_names, self.joint_pos.T, strict=True)
+            },
+        }
+
     def model_metadata(self) -> dict[str, Any]:
         """Explicit planning facts, not arbitrary importer metadata or source arrays."""
         from copy import deepcopy
@@ -104,6 +140,7 @@ class ReferenceMotion:
             "reference_hz": REFERENCE_HZ,
             "support_phase_labels": list(dict.fromkeys(self.support_phase)),
             "allowed_successors": list(self.allowed_successors),
+            "kinematics": self.kinematic_summary(),
         }
 
     def joint_index(self, name: str) -> int:

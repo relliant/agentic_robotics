@@ -9,24 +9,28 @@ class SnapshotTools:
     def __init__(self, context: Mapping[str, Any], captures=(), *, sam3: Callable | None = None,
                  demo_reader: Callable | None = None):
         self._context = deepcopy(dict(context))
-        self._captures = {source.frame_id: frame for source, frame, _ in captures}
+        self._captures = {row[0].frame_id: row[1] for row in captures}
         self._sam3, self._demo_reader = sam3, demo_reader
+        mode = self._context.get("task_definition", {}).get("control_mode", 7)
+        sparse = mode in {1, 2}
         self.tools = {
             "read_recent_evidence": self.read_recent_evidence,
             "read_task_spec": self.read_task_spec,
             "read_attempt_summaries": self.read_attempt_summaries,
-            "read_reference_metadata": self.read_reference_metadata,
-            "enumerate_navigation_candidates": self.enumerate_navigation_candidates,
-            "read_demo_segment": self.read_demo_segment,
             "run_sam3_on_cached_frame": self.run_sam3_on_cached_frame,
         }
         self.schemas = {
             "read_recent_evidence": {}, "read_task_spec": {}, "read_attempt_summaries": {},
-            "read_reference_metadata": {"reference_id": str},
-            "enumerate_navigation_candidates": {},
-            "read_demo_segment": {"start_s": float, "end_s": float, "count": int},
             "run_sam3_on_cached_frame": {"frame_id": int, "phrase": str},
         }
+        if not sparse:
+            self.tools.update({"read_reference_metadata": self.read_reference_metadata,
+                               "enumerate_navigation_candidates": self.enumerate_navigation_candidates})
+            self.schemas.update({"read_reference_metadata": {"reference_id": str},
+                                 "enumerate_navigation_candidates": {}})
+        if self._demo_reader is not None:
+            self.tools["read_demo_segment"] = self.read_demo_segment
+            self.schemas["read_demo_segment"] = {"start_s": float, "end_s": float, "count": int}
 
     def read_recent_evidence(self):
         return deepcopy(self._context.get("recent_evidence", []))

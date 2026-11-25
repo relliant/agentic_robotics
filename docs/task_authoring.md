@@ -2,7 +2,7 @@
 
 ## 范围
 
-共享 ATLAS 底座通过任务包选择语义、真实参考输入和可信场景／独立评价插件。当前控制能力仍是 **G1 body29 + Revo2 左右手 + 冻结 ScaleBFM**，不是任意机器人或真机部署框架。新增任务不需要修改公共 compiler、dispatcher、model worker；但必须有人提供真实资产、参考运动和任务插件。改一句 instruction 不会创造不存在的运动能力。
+共享 ATLAS 底座通过任务包选择语义、真实参考输入和可信场景／独立评价插件。身体控制固定为 **ScaleTrack G1 body29 + 冻结 ScaleBFM**；`--robot-config` 只能在已准备的整机手部／资产 profile 之间选择，不能替换身体策略、训练、P/I 映射或把系统变成真机部署框架。新增任务不需要修改公共 compiler、dispatcher、model worker；但必须有人提供真实资产和任务插件，mode 7 还要求实际参考运动。mode 1/2 可不提供全身 motion，直接接受稀疏世界系目标；这不证明任意目标可达或稳定。改一句 instruction 不会创造不存在的运动能力。
 
 原搬箱任务保留原仓库／箱／货架、运输／支撑／释放／退手／稳定观察要求；没有变成 reach-only 演示。新任务模板仅供填写，不是第二个已验证物理任务。
 
@@ -17,7 +17,7 @@ TASK=configs/tasks/box_transport.yaml
 
 inspect 不导入场景插件、不加载模型或 CUDA、不联网。输出 task ID、definition digest、公开语义／能力、编译模式、可信插件名称、解析后的资源路径与存在性。**存在不等于有效、稳定或任务可成功。** 缺项不会自动回退搬箱或生成替代参考。
 
-下列命令会调用配置的真实模型服务，仅在需要实际编译时显式执行；本次重构验证没有执行它：
+下列命令会调用配置的真实模型服务，仅在需要实际编译时显式执行；inspect 与离线 fixture 不会自动调用它：
 
 ```bash
 set -a
@@ -30,7 +30,7 @@ export API_REASONING_EFFORT=xhigh API_REASONING_SUMMARY=auto
 
 编译结果以 JSON 写到标准输出，可自行保存。`atlas demo compile` 是同一路径的兼容命令，不是另一套七阶段编译器。
 
-下列命令会进行新编译并启动真实 Isaac，**不是 inspect 的后续自动步骤，也不是本次授权的离线验证命令**：
+下列命令会进行新编译并启动真实 Isaac，**不是 inspect 的后续自动步骤，也不是离线验证命令**：
 
 ```bash
 OMNI_KIT_ACCEPT_EULA=Y DISPLAY=:1 .venv/bin/atlas run \
@@ -39,6 +39,75 @@ OMNI_KIT_ACCEPT_EULA=Y DISPLAY=:1 .venv/bin/atlas run \
 ```
 
 `--debug-only` 只跑单个 debug，不附带 main 组。默认非 headless，启动后显示原生面板。`atlas run` 本身不自动录机器人视频；完整视频由现有 recorder wrapper 负责，公开事件的归档／离线渲染见[过程回看指南](/home/sia_luo/Project/agentic_robotics/docs/model_process_video.md)。旧封存录像缺失的模型文字不能事后补造。
+
+### 机器人 profile 选择
+
+`--task-config` 始终选择任务包；可选的 `--robot-config` 独立选择一个完整机器人 profile。它只替换任务 YAML 中的硬件选择（robot ID、body/hand config、asset source/USD 和 articulation self-collision）；任务的场景、可信插件、初始位置／朝向、参考、评价和私有 `plugin_config` 仍由任务包拥有。省略该参数保留任务原有机器人选择，不额外注入 profile 身份；显式 profile 的规范内容进入 digest 和 learner compatibility scope，因此切换 profile 必须关闭并重建 application，不能与另一 profile 共享 replay 或 snapshot。此次 schema-v3 语义迁移会有意改变旧 v1/v2 定义的 digest；省略 robot selector 不会撤销这次迁移或继续沿用旧语义 learner。
+
+当前 profile 为：
+
+| profile | robot ID／资产 | 手部与 TCP |
+|---|---|---|
+| [scaletrack_g1_dex3.yaml](/home/sia_luo/Project/agentic_robotics/configs/robots/scaletrack_g1_dex3.yaml) | `scaletrack_g1_dex3`；`scaletrack_dex3`；self-collision=true | 每手 7 个独立 Dex3 仿真关节；虚拟 wrist TCP 使用与先前 Revo2 mount+TCP 相同的派生 wrist-local offset `[0.1315, ±0.0029999997115406985, -2.8845930144516527e-10]` m，仍未标定。正式 USD 已由 `atlas robot compose-scaletrack-dex3` 生成并静态复开：43 revolute joints、46 rigid bodies、1 articulation root；这不是物理接入或任务成功。 |
+| [scaletrack_g1_revo2.yaml](/home/sia_luo/Project/agentic_robotics/configs/robots/scaletrack_g1_revo2.yaml) | `scaletrack_g1_revo2_physical_links`；`scaletrack_revo2`；self-collision=false | 每手 6 个独立 command channel，10 个关节由原生 mimic 约束耦合；虚拟 wrist/base TCP 未校准。 |
+
+两者都保留冻结 body29/ScaleBFM，手目标独立于 29D body action。profile 不是动态热切换选项，也不证明 TCP、碰撞、抓取或任务可行。示例：
+
+```bash
+TASK=configs/tasks/box_transport.yaml
+ROBOT=configs/robots/scaletrack_g1_dex3.yaml
+.venv/bin/atlas task inspect --task-config "$TASK" --robot-config "$ROBOT"
+```
+
+同一 `--robot-config` 也传给 `task compile`、兼容的 `demo compile` 与 `run`。inspect 仅显示解析后的 profile/路径与 digest，不导入插件、模型或 Isaac。
+
+### 每回合固定 control mode：1／2／7
+
+`--control-mode {1,2,7}` 与 task／robot 两个 selector 独立。优先级是 CLI → 任务顶层可选整数 `control_mode` → 默认 7；bool、字符串、其他模式均拒绝。同一 application 只创建一个冻结 ScaleBFM，并从第一个控制 tick 使用所选 mode。**不支持回合内切换**；换模式必须关闭／重建 application，不能跨模式复用 replay 或 snapshot。默认／显式 7 保持既有 digest 和 public definition 形状；1／2 各自有独立 digest 与 learner scope，旧编译产物不会被静默改绑。
+
+| 模式 | 可控目标 | 全身 motion／启动依赖 |
+|---|---|---|
+| 1 | `left_tcp`、`right_tcp` | 无；episode reset 后从实测 TCP 位姿开始保持 |
+| 2 | 双 TCP，加可选 `pelvis` | 无；pelvis 初始目标也取实测位姿 |
+| 7（默认） | 原 reference selection＋root-local TCP offset | 实际 source/catalog、原启动 entry 与 bridge |
+
+离线查看 mode 1（只检查，不启动模型／Isaac）：
+
+```bash
+.venv/bin/atlas task inspect --task-config "$TASK" --robot-config "$ROBOT" --control-mode 1
+```
+
+同样的 selector 可用于 `task compile`、`demo compile`、`run`。注意 compile 仍真实调用配置模型，run 仍启动原生仿真，本次离线实现检查不会自动执行它们。
+
+mode 1/2 可使用 `inputs: {}`；已有 task 的 motion/catalog/demo 声明在稀疏模式下不自动加载。若明确提供 positional demo manifest，则在已有媒体授权下用于语义编译；没有 demo 时不提供读取工具。显式 `--reference`／`--reference-config` 与稀疏模式冲突会报错，不伪造 catalog。TaskCompiler **没有被跳过**：仍由模型处理允许修订的实体／完成描述，返回 `segments: []`；不输出动作片段或假 reference ID。mode 7 的非空来源／segment 检查保持。
+
+稀疏动作示意（不是可直接提交的完整 decision，外层 identity 和真实 source-frame IDs 必须来自当前请求；数值仅说明格式，不是原场景可执行目标）：
+
+```json
+{
+  "kind": "execute",
+  "stage": "APPROACH",
+  "reference_id": null,
+  "hand_stages": {"left": "preshape", "right": "open"},
+  "attempt_kind": null,
+  "reason": "Move the left virtual TCP toward the visually selected target.",
+  "execution_profile": "tracking",
+  "world_targets": {
+    "left_tcp": {"position_m": [0.4, 0.2, 1.0], "quaternion_wxyz": [1, 0, 0, 0]}
+  },
+  "duration_s": 2.0
+}
+```
+
+- 位姿是 world Z-up、米、wxyz；TCP 是手配置中的**虚拟、未标定**坐标，完整 mount＋TCP 固定变换用于转换为 actor wrist 条件。不能把物体 GT 注入这些目标的推理输入。
+- mode 2 可增加同样结构的 `pelvis`，mode 1 拒绝它。mode 7 拒绝 `world_targets`／`duration_s`；稀疏模式拒绝非 null reference 和 `tcp_offset_local`。动作不能改 mode。
+- 省略某部位保留该部位原有轨迹；省略 quaternion 保留其旧**命令目标朝向**，不跟随实测姿态漂移。新目标从当前生成位姿／导数连续接续，不跳回模型引用的旧截图。
+- `duration_s` 是正有限轨迹时长，默认 2 秒；为保持 TCP 0.008m/tick 可自动延长，不是 episode／请求时限。位置没有幅值上限，但也没有 IK、碰撞或物理稳定保证。
+- `observe` 可以更新目标，也可以仅发送独立手命令；未显式选择 profile 时保持当前 profile。目标／手／profile 在实际控制激活边界一起应用，单 pending slot 背压不变。
+- 插值结束后持续闭环保持，仍推理 actor、执行手命令、推进 physics 和 capture；这不是到达判断、成功或 mode 7 的 terminal wait。fast 是否启用仍由 profile＋attempt 决定，不能因插值结束自动停用。
+- 实测 pose、模型 goal、interpolated nominal、bias、residual 与最终 command 分开公开；图像与实测姿态来自同一次 observation。累计 bias 使用 episode 初始实测 pelvis 朝向作为固定存储锚点，不随身体转动拖动世界目标；这不是 mode 1 的隐藏 pelvis 目标。retry 不 reset 世界／目标时钟／手命令／tracker history；explicit release 仍按速率平滑释放。
+
+本次只完成接口／真实 CPU checkpoint／fake 模型与反馈验证，没有真实服务或 mode 1/2 原场景物理成功证据；cuRobo IK／MotionGen 不在该执行路径内。
 
 ### 官方七任务配置
 
@@ -52,7 +121,7 @@ OMNI_KIT_ACCEPT_EULA=Y DISPLAY=:1 .venv/bin/atlas run \
 | [sit_sofa.yaml](/home/sia_luo/Project/agentic_robotics/configs/tasks/sit_sofa.yaml) | 原沙发场景与箱形障碍，坐到实际座面 |
 | [football_single.yaml](/home/sia_luo/Project/agentic_robotics/configs/tasks/football_single.yaml) | 单球门踢球，使用实际数值源作 reference-only 编译 |
 
-新增六包复用当前 Revo2 physical-links 资产、原身体控制及初始等待 catalog。它们不是六套新的 ScaleBFM 输入适配，也不是六条开环播放脚本。模型仍根据所选任务和真实参考规划动作；腿部任务未扩展为脚部快速残差学习。各包的准备／离线验证状态见[实现状态](/home/sia_luo/Project/agentic_robotics/docs/implementation_status.md)，**本轮不包含新任务原生运行或成功率结论**。
+新增六包复用当前 Revo2 physical-links 资产、原身体控制及初始等待 catalog。它们不是六套新的 ScaleBFM 输入适配，也不是六条开环播放脚本。模型仍根据所选任务和真实参考规划动作；腿部任务未扩展为脚部快速残差学习。各包的实际状态见[实现状态](/home/sia_luo/Project/agentic_robotics/docs/implementation_status.md)。此前七任务批次只有搬箱进入物理，六项在编译阶段失败；后续 schema3／原生接入修复与足球重跑已分别结束，最新结果不能当作同批同条件实验。具体结果及录像状态见实现状态，不能把配置可解析、动作激活计数或模型 finish 当作物理成功。
 
 记录时的场景版本与当前 live profile 分开保存；版本不同不构成拒绝参考的门槛，但不能偷偷切回 replay 场景或关闭门闩以改变任务。官方数据的许可证与场景资产的许可证分别核对，数据可下载不代表所有资产授权已验证。
 
@@ -66,8 +135,10 @@ OMNI_KIT_ACCEPT_EULA=Y DISPLAY=:1 .venv/bin/atlas run \
 - `instruction`、`semantics.objectives`：任务目标，不写手工执行顺序。
 - `entities`：任意命名实体 ID → grounding phrase；可以为空、单实体或多个实体。
 - `predicates`：每项的自然语言含义和依赖的实体 ID。reviewer 返回 true／false／null，unknown 不能伪装成成功。
-- `outcomes`：报告用的谓词集合与序列观测要求。它们**不是执行／释放／重试／finish 的放行门槛**；模型决定动作，独立模拟器评价另报。
-- `revision_fields`：慢修订允许改的 `entities`（只能改短语，不换实体 ID）、`completion_phrase`、`predicate_params`。不能改任务身份、资产、参考来源、机器人或执行能力。
+- `schema_version: 3`：当前任务包格式，语义中不再配置观察数量／时长阈值。
+- `outcomes`：仅保留报告／attempt 路由使用的具名空声明，例如 `outcomes: {done: {}}`。原搬箱保留 `grasp/support/done` 名称；它们不是谓词集合、AND/OR 条件或执行／释放／重试／finish 的放行门槛，空声明也不自动表示成功。模型决定动作，独立模拟器评价另报。
+- `revision_fields`：慢修订仅允许改 `entities`（只能改短语，不换实体 ID）和 `completion_phrase`。不再有 `predicate_params`，也没有 outcome 的 `required/min_frames/min_span_s/stable_s/stable_predicates`。不能改任务身份、资产、参考来源、机器人或执行能力。
+- 旧模型输出若仍带 `predicate_params`，解析边界只丢弃这一废弃字段并在现有日志／公开事件中说明；原始公开输出保留。不是忽略任意未知字段：任务身份、实际 reference、源区间、左右手结构和 finite 数值仍检查。仅含废弃字段的 slow patch 不产生新 spec。
 - `capabilities.hand_modes`：左右分别列出已有控制器支持的模式子集；当前是 open/preshape/close/carry/release。release 使用 open pose，但有独立插值时长，不是任意关节控制。
 
 阶段是模型给出的描述性字符串，不是全局 enum，也没有固定七阶段数量或顺序。多个 segment 可以使用相同 label，但每段必须有唯一 `segment_id`。
@@ -97,7 +168,23 @@ OMNI_KIT_ACCEPT_EULA=Y DISPLAY=:1 .venv/bin/atlas run \
 }
 ```
 
-名义 TCP 偏移已没有 0.15m 幅值上限，但仍要求 finite 的 pelvis-local 左右 `[2,3]` 数组。保留 quintic、动态插值时长与每 tick 0.008m 速率；null 保留，零目标平滑撤销。它没有增加 IK／碰撞可行性保证。独立 fast 残差的每坐标 ±0.12m、探索、投影和速率限制未取消。
+名义 TCP 偏移及已执行 fast residual 吸收形成的累计 TCP bias 都**没有累计幅值上限**；仍要求 finite 的 pelvis-local 左右 `[2,3]` 数组。保留 quintic、动态插值时长与每 tick 0.008m 速率；null 保留，零目标平滑撤销。它没有增加 IK／碰撞可行性保证。独立 fast 残差的每坐标 ±0.12m、探索、投影和速率限制未取消。
+
+### 参考与手部执行边界
+
+startup 与通用 reference bridge 不再按项目自设的关节速度／加速度、链路线速度／加速度／角速度或脚部位移上限拒绝，也不按 startup 的 metadata `max_velocity_jump` 拒绝。现有指标和有限差分误差仍作为诊断记录，不证明动力学或接触可行。2 秒 quintic／local-tangent、50Hz、finite/shape、命名 FK、通用桥真实关节硬限位 hull、SO(3) 分支和端点连接仍保留；raw hold-loop 的接续检查未删，参考结束仍闭环等待模型。
+
+adapter 的独立手部目标按实际 articulation hard range 检查，不再使用额外收紧的 soft range；手控制器插值与实际范围仍生效。body29 的 ScaleBFM PD equilibrium targets 继续原样下发，不裁剪或混合。1ms×20、跌倒 `root z <= .30m`、质量／惯量／增益／碰撞、独立任务评价和 fast residual 约束不因本次放宽而改变。
+
+模型再次选择同一个 reference ID 时，执行层区分当前状态：**仍在执行**的参考只更新阶段／独立手命令等，不倒回 cursor；**已经耗尽并进入 terminal wait** 的参考则重新走 proposal → 连续桥接 → 目标参考，不把它当成已完成的阶段更新。此时手命令、profile 和 planned TCP offset 等到实际目标参考激活再应用，不能在桥接前仅凭 ID 相同就提前激活／完成。`execute` 与带 `reference_id` 的 `observe` 都遵循此规则；无 reference 的 `observe` 不自动重播身体动作。整个过程不重置世界、tracker history 或累计 bias，参考耗尽也不会自行重复，仍由模型选择下一动作。
+
+### 主动 observe 与动态 release
+
+`observe` 不再只能表示静止看图。模型可提交 `observe`，并可选：一个 `reference_id`（沿实际 reference body trajectory，例如其中已有的转身、腰部和步伐）、左右独立 `hand_stages`、`execution_profile` 和左右 TCP offset。没有 `reference_id` 时，这些手/TCP 命令应用到当前参考，身体 tracking 与视觉采集继续；纯观察则保留当前手模式、当前参考和当前 offset。与 `execute` 一样，手命令和 Planned TCP offset 走同一实际执行接口；`open`／`close` 不只是文本标签。
+
+模型可以在 `observe` 中选择实际源的转向或腰部片段，但不是自由生成 torso command。编译和准备的每个 reference metadata 都含数值运动学摘要：采样帧数/时间、root 相对 yaw 的起末/范围/跨度、相对于初始 root 的位移范围，以及每个命名关节的起末/范围。摘要描述数组，不是接触、可通行性、物体状态或成功证据。公开 `robot_context`（若显式 profile 选择）只包含 robot ID、asset source、公开 physical 标记和手拓扑／模式语义；不含本机资产路径、私有场景参数或 simulator GT。
+
+release 由模型选择并通过当前 hand controller 的 `release`/open 目标和其独立插值时长动态执行；没有基于 grasp/support 的本地放行规则。独立 simulator evaluation 仍单独报告。
 
 ## 3. 提供真实参考或示范
 
@@ -139,7 +226,9 @@ AppLauncher 启动后才导入需要 Isaac 的插件。inspect 不执行插件�
 
 不同任务新建 learner/replay；debug 与 main learner 仍隔离，同任务 main episode 间学习仍保留。可选快照包含 opaque scope（任务、机器人命名布局、TCP/action 维度、fast 与 hand 配置）；旧无 scope 或不匹配快照不会静默跨任务加载。
 
-旧 schema-v1 只对历史搬箱 ID 做显式迁移；旧 compiled JSON 必须通过 [load_compiled_task](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/storage/tasks.py) 的 `allow_legacy_box=True` 并提供所选任务与实际 source/demo context。它不重写历史文件，也不会把任意旧 JSON 猜成新任务。
+旧 schema-v1 仍只适用于历史搬箱 ID；v1/v2 配置在 loader 内存中规范化为 v3，然后计算 canonical digest。废弃参数、required 集合与观察数量／持续时间门槛被删除，源文件不自动改写。新版 outcome 必须是具名空声明，不能换名恢复隐式合取。
+
+正常 compiled JSON 继续与所选 task/digest/definition 精确绑定：旧 artifact 不会被静默换 digest 并冒充新编译，也不会带入旧 learner/replay/snapshot。历史搬箱无定义格式的显式兼容入口仍是 [load_compiled_task](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/storage/tasks.py) 的 `allow_legacy_box=True` 加实际 source/demo context；不是任意旧任务的自动升级开关。历史 trace／录像／报告保持原样，实际新运行使用新鲜编译。
 
 ## 验证边界
 

@@ -117,9 +117,12 @@ class ScaleBFMTracker:
         self.offsets = tuple(int(x) for x in control["future_offsets"])
         if self.offsets != (0, 1, 2, 3, 4, 5):
             raise ValueError("Deployment future_offsets must be exactly [0,1,2,3,4,5]")
-        self.mode = int(control["mode"])
-        if self.mode != 7:
-            raise ValueError("ATLAS ScaleBFM mode must be fixed to whole-body mode 7")
+        configured_mode = control["mode"]
+        if isinstance(configured_mode, bool) or not isinstance(configured_mode, int):
+            raise ValueError("ScaleBFM mode must be an integer")
+        if configured_mode not in (1, 2, 7):
+            raise ValueError("ATLAS ScaleBFM mode must be one of 1, 2, or 7")
+        self._mode = configured_mode
 
         actor_type, embedder_type = _load_upstream_classes(
             _resolve(self.project_root, str(control["model_source"]))
@@ -217,6 +220,11 @@ class ScaleBFMTracker:
         dtype: torch.dtype = torch.float32,
     ) -> "ScaleBFMTracker":
         return cls(control, robot, project_root=project_root, device=device, dtype=dtype)
+
+    @property
+    def mode(self) -> int:
+        """The fixed ScaleBFM conditioning mode selected at construction."""
+        return self._mode
 
     def _verify_live_architecture(self) -> None:
         blocks = self.actor.transformer_blocks

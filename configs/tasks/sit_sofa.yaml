@@ -1,4 +1,4 @@
-schema_version: 2
+schema_version: 3
 id: Atlas-Move-Sit-Sofa-G129-Revo2-v0
 source_task_id: Isaac-Move-Sit-Sofa-G129-Dex3-Wholebody
 dataset_alias: arena_twist2_1776749241315109
@@ -21,7 +21,7 @@ physics: {dt_s: .001, substeps_per_control_tick: 20, control_dt_s: .02, static_f
 scene: {profile: livingroom_sitsofa_twist2, carton_scale: [.02, .02, .02], carton_mass_kg: .05}
 randomization:
   cartons:
-    carton_obstacle_01: {initial_position_m: [-1.45, -.68, .1], x: [-2.1, -1.7], y: [.6, .8], z: [.1, .1], yaw_rad: [0., 0.]}
+    carton_obstacle_01: {initial_position_m: [-1.45, -0.68, .1], x: [-2.1, -1.7], y: [.6, .8], z: [.1, .1], yaw_rad: [0., 0.]}
     carton_obstacle_02: {initial_position_m: [-1.35, .06, .1], x: [-2.3, -1.7], y: [-.1, .4], z: [.1, .1], yaw_rad: [0., 0.]}
 camera: {link: pelvis/torso_link, prim_name: front_cam, offset: {xyz_m: [.0576235, -.01753, .42987], quat_wxyz: [.2557071857487173, -.6592524821011074, .6592524821011074, -.2557071857487173]}, width: 640, height: 480, data_types: [rgb, distance_to_image_plane], update_period_s: .02, convention: ros, focal_length: 7.6, horizontal_aperture: 20.}
 internal_physical_success: {seat_region_xy: {x: [-2.1, -1.1], y: [-.4, .6]}, outward_observation_exposes_object_ground_truth: false}
@@ -32,9 +32,8 @@ semantics:
   predicates:
     sofa_reached: {description: The robot is at the identified sofa., entities: [sofa]}
     seated: {description: The robot is seated on the identified sofa., entities: [sofa]}
-  outcomes: {done: {required: [sofa_reached, seated], min_frames: 2, min_span_s: .02}}
-  revision_fields: [entities, completion_phrase, predicate_params]
-  predicate_params: {}
+  outcomes: {done: {}}
+  revision_fields: [entities, completion_phrase]
 execution:
   initial_stage: OBSERVE
   initial_hand_stages: {left: open, right: open}

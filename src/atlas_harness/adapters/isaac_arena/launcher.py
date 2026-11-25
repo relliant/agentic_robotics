@@ -22,6 +22,7 @@ from .task_plugin import load_task_plugin
 
 LEGACY_ASSET_SOURCE = "urdf"
 SCALETRACK_REVO2_ASSET_SOURCE = "scaletrack_revo2"
+SCALETRACK_DEX3_ASSET_SOURCE = "scaletrack_dex3"
 _SCALETRACK_COMPOSE_COMMAND = "atlas robot compose-scaletrack-revo2"
 
 
@@ -58,9 +59,9 @@ def _resolved_configs(
     body = _load_mapping(_project_path(project_root, robot_spec["body_config"]))
     hand = _load_mapping(_project_path(project_root, robot_spec["hand_config"]))
     asset_source = str(robot_spec.get("asset_source", LEGACY_ASSET_SOURCE))
-    if asset_source not in {LEGACY_ASSET_SOURCE, SCALETRACK_REVO2_ASSET_SOURCE}:
+    if asset_source not in {LEGACY_ASSET_SOURCE, SCALETRACK_REVO2_ASSET_SOURCE, SCALETRACK_DEX3_ASSET_SOURCE}:
         raise ValueError(
-            "task robot asset_source must be 'urdf' or 'scaletrack_revo2', "
+            "task robot asset_source must be 'urdf', 'scaletrack_revo2', or 'scaletrack_dex3', "
             f"received {asset_source!r}"
         )
     usd_path = _project_path(project_root, robot_spec["usd"])
@@ -73,12 +74,23 @@ def _resolved_configs(
     urdf = robot_spec.get("urdf")
     if asset_source == LEGACY_ASSET_SOURCE and not urdf:
         raise ValueError("legacy robot asset_source='urdf' requires robot.urdf")
+    raw_physical = robot_spec.get("physical")
+    if raw_physical is None:
+        physical = {"self_collisions": asset_source == SCALETRACK_DEX3_ASSET_SOURCE}
+    elif isinstance(raw_physical, Mapping) and set(raw_physical) == {"self_collisions"}:
+        if not isinstance(raw_physical["self_collisions"], bool):
+            raise TypeError("robot physical.self_collisions must be boolean")
+        physical = dict(raw_physical)
+    else:
+        raise ValueError("robot physical must declare exactly boolean self_collisions")
     robot = {
+        "robot_id": robot_spec.get("robot_id"),
         "asset_source": asset_source,
         "body": body,
         "hand": hand,
         "urdf_path": str(_project_path(project_root, urdf)) if urdf else None,
         "usd_path": str(usd_path),
+        "physical": physical,
     }
     validate_robot_config(robot)
     return task, robot
@@ -94,12 +106,16 @@ def launch_isaac_arena(
     seed: int | None = None,
     cancel: Any | None = None,
     raw_task_config: Mapping[str, Any] | None = None,
+    robot_config: str | Path | None = None,
+    control_mode: int | None = None,
 ) -> Iterator[IsaacArenaAdapter]:
     """Launch and yield the sole physics owner for the original Arena box scene.
 
     The caller must use this as a context manager. ``seed=None`` preserves the
     source task's time-seeded episodes; an integer gives reproducible episode
-    seeds. ``IsaacArenaAdapter`` alone advances physics; no manager environment is constructed and callers must not
+    seeds. ``robot_config`` is an optional whole-robot profile for direct callers;
+    it is resolved by the task-package loader and cannot accompany pre-resolved
+    ``raw_task_config``. ``IsaacArenaAdapter`` alone advances physics; no manager environment is constructed and callers must not
     invoke ``env.step`` or ``simulation.step``. The adapter checks both the
     SimulationApp's ``is_running`` state and the optional cancellation token at
     each control tick.
@@ -107,6 +123,21 @@ def launch_isaac_arena(
     root = Path(project_root).expanduser().resolve()
     if not root.is_dir():
         raise NotADirectoryError(f"project root is missing: {root}")
+    if robot_config is not None or (control_mode is not None and raw_task_config is None):
+        if raw_task_config is not None:
+            raise ValueError("robot_config cannot be combined with a pre-resolved raw_task_config")
+        # Direct callers use the same package resolver as compilation/runtime so
+        # robot/mode selection cannot diverge from definition identity.
+        from atlas_harness.storage.tasks import load_task_package
+        package = load_task_package(task_config, project_root=root, robot_config=robot_config,
+                                    control_mode=control_mode)
+        raw_task_config = package.simulation_config
+    elif control_mode is not None:
+        if type(control_mode) is not int or control_mode not in {1, 2, 7}:
+            raise ValueError("control_mode must be one of integer 1, 2, or 7")
+        resolved_mode = raw_task_config.get("control_mode", 7)
+        if resolved_mode != control_mode:
+            raise ValueError("control_mode differs from the pre-resolved task definition")
     task, robot = _resolved_configs(root, task_config, raw_task_config)
 
     app_launcher = None

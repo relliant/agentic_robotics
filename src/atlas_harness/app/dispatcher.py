@@ -15,7 +15,6 @@ from atlas_harness.core.geometry import quaternion_yaw
 from atlas_harness.core.model_decision import DecisionContext, FrameSource, ModelAction, parse_decision, parse_review
 from atlas_harness.core.reference_manager import ReferenceExhausted
 from atlas_harness.core.navigation import LocalNavigator
-from atlas_harness.core.outcome import OutcomeEvaluator
 from atlas_harness.core.session import SessionState
 from atlas_harness.core.slow_revision import SlowRevision
 from atlas_harness.core.task_compiler import CompiledTask
@@ -58,7 +57,7 @@ class ModelDispatcher:
     execution status. Its decision is primary; review/revision are optional
     analysis, never action permissions. See model_decision.py.
     """
-    def __init__(self, tracking, compiled: CompiledTask, worker, *, initial_hold_id: str,
+    def __init__(self, tracking, compiled: CompiledTask, worker, *, initial_hold_id: str | None,
                  config: DispatcherConfig | None = None, session: SessionState | None = None,
                  trace_event=None):
         self.tracking, self.compiled, self.worker = tracking, compiled, worker
@@ -66,7 +65,13 @@ class ModelDispatcher:
         self.config = config or DispatcherConfig()
         self.session = session or SessionState()
         self.initial_hold_id = initial_hold_id
-        for motion_id, motion in tracking.references.catalog().items():
+        self.control_mode = compiled.definition.control_mode
+        self.sparse = self.control_mode in (1, 2)
+        if getattr(tracking, "control_mode", 7) != self.control_mode:
+            raise ValueError("tracking mode and compiled task differ")
+        if self.sparse and (tracking.references is not None or initial_hold_id is not None):
+            raise ValueError("sparse control cannot own reference motions or an initial hold")
+        for motion_id, motion in ({} if self.sparse else tracking.references.catalog()).items():
             binding = motion.metadata.get("task_binding")
             expected_binding = {"task_id": compiled.definition.task_id,
                                 "definition_digest": compiled.definition.definition_digest}
@@ -87,7 +92,6 @@ class ModelDispatcher:
             self.session.task_id, self.session.definition_digest = identity
         elif existing_identity != identity:
             raise ValueError("session task identity is incompatible with compiled task")
-        self.evaluator = OutcomeEvaluator(self.definition)
         self.revision = SlowRevision()
         self.stage = str(self.definition.execution["initial_stage"])
         self.hand_stages = dict(self.definition.execution["initial_hand_stages"])
@@ -142,12 +146,14 @@ class ModelDispatcher:
         if self._started:
             raise RuntimeError("dispatcher has already started")
         refs = self.tracking.references
-        if self.initial_hold_id not in refs.catalog():
-            raise ValueError("initial hold is missing")
-        if not refs.is_hold(self.initial_hold_id):
-            raise ValueError("episode must start in a declared hold")
+        if not self.sparse:
+            if self.initial_hold_id not in refs.catalog():
+                raise ValueError("initial hold is missing")
+            if not refs.is_hold(self.initial_hold_id):
+                raise ValueError("episode must start in a declared hold")
         self.tracking.start_episode()
-        self.tracking.start_initial_reference(self.initial_hold_id)
+        if not self.sparse:
+            self.tracking.start_initial_reference(self.initial_hold_id)
         self.session.start_episode()
         self._begin_attempt(str(self.definition.execution["default_attempt_kind"]))
         self._started = True
@@ -197,11 +203,57 @@ class ModelDispatcher:
             carrying=False, aligned_motions=aligned,
         )
 
+    @property
+    def execution_status(self) -> dict:
+        if self.sparse:
+            return {"control_mode": self.control_mode, "reference_id": None,
+                    "reference_frames_remaining": None, **self.tracking.target_status}
+        refs = self.tracking.references
+        return {"control_mode": 7, "reference_id": refs.current_motion_id,
+                "reference_frames_remaining": refs.frames_remaining, **refs.continuation_status}
+
+    def _accept_sparse(self, action, sources) -> bool:
+        if action.reference_id is not None or action.tcp_offset_local is not None:
+            raise ValueError("sparse actions cannot select motion references/local offsets")
+        target_update = action.world_targets is not None
+        if target_update and (self.proposal is not None or self._pending_retry is not None):
+            self.reason = "execution backpressure: the single target slot is occupied"
+            return False
+        self.actions_accepted += 1
+        self._trace("action_accepted", {"action": asdict(action)})
+        if action.kind == "abort":
+            self._terminate(False, action.reason)
+        elif action.kind == "finish":
+            self.model_declared_finish = True
+            self._terminate(True, action.reason)
+        elif action.kind == "retry":
+            self.pending = self.proposal = None
+            self.active = None
+            self._retry(action)
+        elif action.kind == "revise":
+            self._revision_requested = True
+            self.reason = action.reason
+        elif target_update:
+            self.proposal = _Proposal(action, self.context, sources)
+            self.reason = "world target queued; commands retained until control activation"
+        elif action.kind == "observe":
+            self._apply_commands(action)
+            if action.execution_profile is not None:
+                self._apply_profile(action)
+            self.stage, self.reason = action.stage, action.reason
+            self.actions_activated += 1
+            self._trace("action_activated", {"action": asdict(action), "control_mode": self.control_mode})
+        else:
+            raise ValueError("sparse execute requires world targets")
+        return True
+
     def _accept(self, action: ModelAction, *, sources: tuple[FrameSource, ...] = ()) -> bool:
         refs = self.tracking.references
         if any(source.context != self.context for source in sources):
             raise ValueError("action sources belong to another attempt/specification")
-        if action.kind == "execute":
+        if self.sparse:
+            return self._accept_sparse(action, sources)
+        if action.kind == "execute" or (action.kind == "observe" and action.reference_id is not None):
             if action.reference_id not in refs.catalog():
                 raise ValueError("reference is absent from the configured catalog")
             if self.proposal is not None or self._committed is not None or refs.queued_ids or self._pending_retry:
@@ -211,12 +263,18 @@ class ModelDispatcher:
         self._trace("action_accepted", {"action": asdict(action)})
         if action.kind == "abort":
             self._terminate(False, action.reason)
-        elif action.kind in {"observe", "revise"}:
-            # These kinds do not issue body/hand commands, even when idle.
+        elif action.kind == "observe" and action.reference_id is None:
+            self._apply_commands(action)
+            self.stage, self.reason = action.stage, action.reason
+            if action.execution_profile is not None:
+                self._apply_profile(action)
+            self.actions_activated += 1
+            self._trace("action_activated", {"action": asdict(action)})
+        elif action.kind == "revise":
             if self.active is None and refs.is_holding:
                 self.stage = action.stage
             self.reason = action.reason
-            self._revision_requested = action.kind == "revise"
+            self._revision_requested = True
         elif action.kind == "finish":
             self.model_declared_finish = True
             self._terminate(True, action.reason)
@@ -230,7 +288,8 @@ class ModelDispatcher:
                 self.reason = "retry accepted; preserving active entry until its continuous boundary"
             else:
                 self._retry(action)
-        elif action.reference_id == refs.current_motion_id:
+        elif (action.reference_id == refs.current_motion_id
+              and not refs.waiting_for_continuation):
             refs.continue_current(action.reference_id)
             self.active = _Execution(action)
             self._activate_execution(self.active)
@@ -241,7 +300,8 @@ class ModelDispatcher:
 
     def _retry(self, action: ModelAction) -> None:
         self._trace("retry", {"action": asdict(action)})
-        self.tracking.references.cancel_scheduled()
+        if not self.sparse:
+            self.tracking.references.cancel_scheduled()
         self.tracking.absorb_adaptation_residual()
         self._finish_attempt(False, action.reason)
         candidate = self.revision.activate_at_boundary()
@@ -271,6 +331,25 @@ class ModelDispatcher:
             self._action_error("continuation context", exc)
             self.proposal = None
             return
+        if self.sparse:
+            try:
+                self.tracking.set_world_targets(proposal.action.world_targets,
+                                                duration_s=proposal.action.duration_s)
+            except (KeyError, TypeError, ValueError, RuntimeError) as exc:
+                self._action_error("target activation", exc)
+                self.proposal = None
+                return
+            self.proposal = None
+            self.active = _Execution(proposal.action)
+            # Once the target is installed, a command/profile failure is a real
+            # control fault, not a rejected action that silently keeps executing.
+            try:
+                self._activate_execution(self.active)
+            except Exception:
+                self._terminate(False, "control fault")
+                raise
+            self.reason = "world target active; interpolation is not measured arrival"
+            return
         if refs.entering or refs.queued_ids or refs.frames_remaining > 6:
             return
         try:
@@ -290,23 +369,31 @@ class ModelDispatcher:
         finally:
             self.proposal = None
 
-    def _activate_execution(self, active: _Execution) -> None:
-        if active.action.tcp_offset_local is not None:
-            self.tracking.set_planned_tcp_offset(active.action.tcp_offset_local)
+    def _apply_commands(self, action: ModelAction) -> None:
+        if action.tcp_offset_local is not None:
+            self.tracking.set_planned_tcp_offset(action.tcp_offset_local)
             if not self.tracking.planned_tcp_state["settled"]:
                 self.hold_ticks = 0
-        active.activated = True
-        self.stage, self.hand_stages = active.action.stage, dict(active.action.hand_stages)
-        self.execution_profile = self.definition.profile_name(self.stage, active.action.execution_profile)
-        self.actions_activated += 1
-        self._trace("action_activated", {"action": asdict(active.action)})
-        self.hold_ticks = 0
+        self.hand_stages = dict(action.hand_stages)
+
+    def _apply_profile(self, action: ModelAction) -> None:
+        self.execution_profile = self.definition.profile_name(action.stage, action.execution_profile)
         profile = self.definition.execution["profiles"][self.execution_profile]
         duration = profile.get("release_bias_ticks")
         if duration is not None:
             self.tracking.release_reference_bias(duration_ticks=duration)
+
+    def _activate_execution(self, active: _Execution) -> None:
+        self._apply_commands(active.action)
+        if not (self.sparse and active.action.kind == "observe" and active.action.execution_profile is None):
+            self._apply_profile(active.action)
+        active.activated = True
+        self.stage = active.action.stage
+        self.actions_activated += 1
+        self._trace("action_activated", {"action": asdict(active.action)})
+        self.hold_ticks = 0
         self._committed = None
-        if self.tracking.references.is_holding:
+        if not self.sparse and self.tracking.references.is_holding:
             self.active = None
             self.reason = "model-selected waiting reference active; awaiting observation/decision"
 
@@ -317,6 +404,13 @@ class ModelDispatcher:
 
     def _complete_departed_execution(self) -> None:
         active, refs = self.active, self.tracking.references
+        if self.sparse:
+            if active is not None and active.activated and self.tracking.targets.settled:
+                self._trace("target_interpolation_completed", {"action": asdict(active.action),
+                                                              "target_id": self.tracking.targets.status["target_id"]})
+                self.reason = "target curve holding; measured arrival and task outcome remain model judgments"
+                self.active = None
+            return
         if (active is not None and active.activated
                 and (refs.waiting_for_continuation or refs.current_motion_id != active.action.reference_id)):
             self._complete_execution(active)
@@ -334,18 +428,21 @@ class ModelDispatcher:
         tick = self.tracking.tick_index
         if tick - self._last_capture_tick < self.config.capture_every_ticks and self._last_capture_tick >= 0:
             return
-        frame, tcp = self.tracking.perception_capture(episode_id=self.context.episode_id,
-                                                    spec_version=self.context.spec_version)
+        capture_options = {"episode_id": self.context.episode_id, "spec_version": self.context.spec_version}
+        if callable(getattr(self.tracking, "measured_poses_world", None)):
+            capture_options["include_poses"] = True
+        capture = self.tracking.perception_capture(**capture_options)
+        frame = capture[0]
         source = FrameSource(frame.frame_id, frame.timestamp, self.context)
         if self.frames and source.frame_id <= self.frames[-1][0].frame_id:
             return
-        self.frames.append((source, frame, tcp))
+        self.frames.append((source, *capture))
         # Only the rolling cache is bounded. Submitted sources never expire.
         while self.frames and self.now_s - self.frames[0][0].timestamp_s > self.config.observation_window_s:
             self.frames.popleft()
         self._last_capture_tick = tick
         refs = self.tracking.references
-        startup_entry = (refs.entering
+        startup_entry = (not self.sparse and refs.entering
                          and refs.motion.metadata.get("execution_scope") != "transient_reference_entry")
         if (startup_entry or self.pending is not None or self.proposal is not None
                 or self._committed is not None or self._pending_retry is not None):
@@ -358,7 +455,7 @@ class ModelDispatcher:
             self.context.episode_id, self.context.attempt_id, self.context.spec_version, self.sequence,
             self.definition.task_id, self.definition.definition_digest,
         )
-        reference_motions = self.tracking.references.catalog()
+        reference_motions = {} if self.sparse else self.tracking.references.catalog()
         catalog = {key: motion.model_metadata() for key, motion in reference_motions.items()}
         observed = self.tracking.observation
         root_position = getattr(observed, "root_position_w", None)
@@ -373,6 +470,7 @@ class ModelDispatcher:
         if root_position is not None and root_quaternion is not None:
             root_xy = np.asarray(root_position[:2], dtype=float)
             root_heading = float(quaternion_yaw(root_quaternion))
+        if not self.sparse and root_xy is not None:
             current = self.tracking.references.current()
             motion = self.tracking.references.motion
             root_index = motion.body_index(str(motion.metadata.get("root_body", "pelvis")))
@@ -401,15 +499,15 @@ class ModelDispatcher:
                                                     else tracking_offset_xy.tolist()),
                         "root_tracking_heading_error": tracking_heading_error,
                         "navigation_candidates": [asdict(candidate) for candidate in candidates],
-                        "current_reference": self.tracking.references.current_motion_id,
-                        "execution_busy": self.active is not None or not (refs.is_holding or refs.waiting_for_continuation),
-                        **refs.continuation_status,
+                        "current_reference": None if self.sparse else refs.current_motion_id,
+                        "execution_busy": (not self.tracking.targets.settled if self.sparse else
+                                           self.active is not None or not (refs.is_holding or refs.waiting_for_continuation)),
+                        **self.execution_status,
                         "pending_reference": (None if self.proposal is None else self.proposal.action.reference_id),
                         "committed_reference": (None if self._committed is None else self._committed.action.reference_id),
-                        "reference_frames_remaining": refs.frames_remaining,
                         "hand_stages": dict(self.hand_stages), "execution_profile": self.execution_profile,
                         "hold_ticks": self.hold_ticks,
-                        "planned_tcp_offset": self.tracking.planned_tcp_state,
+                        "planned_tcp_offset": None if self.sparse else self.tracking.planned_tcp_state,
                         "reason": self.reason, "request_revision": self._revision_requested,
                         "recent_evidence": [asdict(item) for item in self.review],
                         "attempt_summaries": [asdict(item) for item in self.session.recent_summaries()]},
@@ -514,7 +612,7 @@ class ModelDispatcher:
         if self.terminal:
             return self.tracking.observation
         refs = self.tracking.references
-        if self._pending_retry is not None and not refs.entering:
+        if self._pending_retry is not None and (self.sparse or not refs.entering):
             self._retry(self._pending_retry)
         self._complete_departed_execution()
         self._commit_proposal()
@@ -526,7 +624,9 @@ class ModelDispatcher:
                 self._terminate(False, self.last_action_error)
                 return self.tracking.observation
         active = self.active
-        if active is not None and not active.activated and refs.current_motion_id == active.action.reference_id:
+        if (not self.sparse and active is not None and not active.activated
+                and refs.current_motion_id == active.action.reference_id
+                and not refs.waiting_for_continuation):
             try:
                 self._activate_execution(active)
             except (KeyError, TypeError, ValueError, RuntimeError) as exc:
@@ -534,7 +634,7 @@ class ModelDispatcher:
                 self._terminate(False, self.last_action_error)
                 return self.tracking.observation
         adaptation_enabled = bool(
-            self.active is not None and self.active.activated
+            (self.sparse or self.active is not None and self.active.activated)
             and self.definition.execution["profiles"][self.execution_profile].get("adaptation", False)
             and self.session.active_kind in self.definition.execution.get("learning_attempt_kinds", ())
         )

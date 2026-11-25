@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-import math
 from typing import Any, Mapping
 
 
@@ -54,29 +53,6 @@ def hand_commands(value, modes: Mapping[str, Any], *, legacy_scalar: bool = Fals
     return freeze(value)
 
 
-def validate_outcome_parameters(outcomes: Mapping, parameters: Mapping) -> FrozenDict:
-    if not isinstance(parameters, Mapping) or set(parameters) - set(outcomes):
-        raise ValueError("unknown outcome parameter group")
-    result = {}
-    for name, values in parameters.items():
-        if not isinstance(values, Mapping) or set(values) - {"required", "min_frames", "min_span_s", "stable_s"}:
-            raise ValueError(f"invalid outcome parameters: {name}")
-        declaration = outcomes[name]
-        required = values.get("required", declaration.get("required", ()))
-        if not isinstance(required, (tuple, list)) or set(required) != set(declaration.get("required", ())):
-            raise ValueError("outcome parameters cannot replace declared requirements")
-        row = dict(values, required=tuple(required))
-        for key in ("min_frames", "min_span_s", "stable_s"):
-            if key not in values:
-                continue
-            value = values[key]
-            if (type(value) not in {int, float} or not math.isfinite(value)
-                    or value < declaration.get(key, 0)
-                    or (key == "min_frames" and (type(value) is not int or value < 1))):
-                raise ValueError(f"invalid {name}.{key}")
-        result[name] = row
-    return freeze(result)
-
 
 @dataclass(frozen=True)
 class TaskSpec:
@@ -86,7 +62,6 @@ class TaskSpec:
     completion_phrase: str
     predicates: Mapping[str, Any]
     outcomes: Mapping[str, Any]
-    predicate_params: Mapping[str, Any] = field(default_factory=dict)
     revision_fields: tuple[str, ...] = ()
     version: int = 1
 
@@ -115,32 +90,18 @@ class TaskSpec:
                 raise ValueError("predicate names an undeclared entity")
         for name, declaration in self.outcomes.items():
             nonempty(name, "outcome ID")
-            if not isinstance(declaration, Mapping) or set(declaration) - {
-                    "required", "min_frames", "min_span_s", "stable_s", "stable_predicates"}:
-                raise ValueError("unsupported outcome declaration")
-            required = declaration.get("required", ())
-            if not isinstance(required, (list, tuple)) or set(required) - set(self.predicates):
-                raise ValueError("outcome requires undeclared predicates")
-            stable = declaration.get("stable_predicates", ())
-            if not isinstance(stable, (list, tuple)) or set(stable) - set(required):
-                raise ValueError("stable predicates must be part of the outcome")
-            for key in ("min_frames", "min_span_s", "stable_s"):
-                if key in declaration:
-                    value = declaration[key]
-                    if (type(value) not in {int, float} or not math.isfinite(value) or value < 0
-                            or (key == "min_frames" and (type(value) is not int or value < 1))):
-                        raise ValueError("invalid outcome observation requirement")
-        if set(self.revision_fields) - {"entities", "completion_phrase", "predicate_params"}:
+            if not isinstance(declaration, Mapping) or declaration:
+                raise ValueError("outcome declarations must be empty mappings")
+        if set(self.revision_fields) - {"entities", "completion_phrase"}:
             raise ValueError("revision cannot change task identity or execution capabilities")
         for key in ("entities", "predicates", "outcomes"):
             object.__setattr__(self, key, freeze(getattr(self, key)))
-        object.__setattr__(self, "predicate_params", validate_outcome_parameters(self.outcomes, self.predicate_params))
         object.__setattr__(self, "revision_fields", tuple(self.revision_fields))
 
     def public_context(self) -> dict:
         return {key: public_copy(getattr(self, key)) for key in (
             "task_id", "definition_digest", "entities", "completion_phrase", "predicates",
-            "outcomes", "predicate_params", "revision_fields", "version")}
+            "outcomes", "revision_fields", "version")}
 
 
 @dataclass(frozen=True)
@@ -153,9 +114,13 @@ class TaskDefinition:
     execution: Mapping[str, Any]
     objectives: tuple[str, ...] = ()
     legacy_box: bool = False
+    robot_context: Mapping[str, Any] = field(default_factory=dict)
+    control_mode: int = 7
 
     def __post_init__(self):
         nonempty(self.instruction, "instruction")
+        if type(self.control_mode) is not int or self.control_mode not in {1, 2, 7}:
+            raise ValueError("control_mode must be one of integer 1, 2, or 7")
         if (self.task_id, self.definition_digest) != (self.spec.task_id, self.spec.definition_digest):
             raise ValueError("definition and specification identity differ")
         if set(self.hand_modes) != {"left", "right"}:
@@ -219,6 +184,8 @@ class TaskDefinition:
             suffixes.add(suffix)
         if type(self.legacy_box) is not bool or not isinstance(self.objectives, (list, tuple)):
             raise ValueError("legacy_box must be boolean and objectives a list")
+        if not isinstance(self.robot_context, Mapping):
+            raise ValueError("robot_context must be a mapping")
         completion = execution.get("completion_outcome")
         if completion is not None and completion not in self.spec.outcomes:
             raise ValueError("completion outcome must be declared")
@@ -227,6 +194,7 @@ class TaskDefinition:
         object.__setattr__(self, "hand_modes", freeze(self.hand_modes))
         object.__setattr__(self, "execution", freeze(execution))
         object.__setattr__(self, "objectives", tuple(self.objectives))
+        object.__setattr__(self, "robot_context", freeze(self.robot_context))
 
     def profile_name(self, stage: str, requested: str | None = None) -> str:
         name = requested if requested is not None else self.execution.get("stage_profiles", {}).get(stage, "tracking")
@@ -235,17 +203,26 @@ class TaskDefinition:
         return name
 
     def public_context(self) -> dict:
-        return {"task_id": self.task_id, "definition_digest": self.definition_digest,
-                "instruction": self.instruction, "task_spec": self.spec.public_context(),
-                "hand_modes": public_copy(self.hand_modes), "execution": public_copy(self.execution),
-                "objectives": list(self.objectives), "legacy_box": self.legacy_box}
+        result = {"task_id": self.task_id, "definition_digest": self.definition_digest,
+                  "instruction": self.instruction, "task_spec": self.spec.public_context(),
+                  "hand_modes": public_copy(self.hand_modes), "execution": public_copy(self.execution),
+                  "objectives": list(self.objectives), "legacy_box": self.legacy_box}
+        # Keep the historical serialized shape for tasks without an explicit robot profile.
+        if self.robot_context:
+            result["robot_context"] = public_copy(self.robot_context)
+        # Mode 7 is the historical default and retains its public serialized shape.
+        if self.control_mode != 7:
+            result["control_mode"] = self.control_mode
+        return result
 
     @classmethod
     def from_public_context(cls, value: Mapping) -> "TaskDefinition":
         required = {"task_id", "definition_digest", "instruction", "task_spec", "hand_modes",
                     "execution", "objectives", "legacy_box"}
-        if not isinstance(value, Mapping) or set(value) != required:
+        optional = {"robot_context", "control_mode"}
+        if not isinstance(value, Mapping) or not required <= set(value) or set(value) - required - optional:
             raise ValueError("public task definition schema mismatch")
         return cls(value["task_id"], value["definition_digest"], value["instruction"],
                    TaskSpec(**value["task_spec"]), value["hand_modes"], value["execution"],
-                   tuple(value["objectives"]), value["legacy_box"])
+                   tuple(value["objectives"]), value["legacy_box"], value.get("robot_context", {}),
+                   value.get("control_mode", 7))

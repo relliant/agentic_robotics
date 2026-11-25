@@ -34,10 +34,11 @@ class BoxingBagTaskPlugin:
         if set(randomization) != {"boxing_target"}:
             raise ValueError("Boxing randomization must name only boxing_target")
         target = randomization["boxing_target"]
-        if set(target) != {"cylinders"} or not isinstance(target["cylinders"], list) or not target["cylinders"]:
-            raise ValueError("Boxing requires nonempty source cylinder randomization")
+        cylinders = target.get("cylinders") if isinstance(target, Mapping) else None
+        if not isinstance(target, Mapping) or set(target) != {"cylinders"} or not isinstance(cylinders, (list, tuple)) or not cylinders:
+            raise ValueError("Boxing requires a nonempty list or tuple of source cylinder randomization")
         expected = {"center", "radius", "height_range", "azimuth_range", "yaw_range"}
-        if any(set(item) != expected for item in target["cylinders"]):
+        if any(not isinstance(item, Mapping) or set(item) != expected for item in cylinders):
             raise ValueError("Boxing cylinder randomization keys differ from source declarations")
 
     def make_sim_cfg(self):

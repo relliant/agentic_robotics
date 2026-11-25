@@ -233,8 +233,14 @@ class VlmAgent:
             try:
                 output = self._structured(response.content)
                 self._validate_role_output(role, output)
+                retired_semantics = (role in {"task_compiler", "slow_refiner"}
+                                     and "predicate_params" in output)
                 if role == "task_compiler":
                     output = compile_task(output, context)
+                if retired_semantics:
+                    self._publish("deprecated_semantics_discarded", role=role,
+                                  request_id=local_request_id,
+                                  public={"fields": ["predicate_params"]})
             except (TypeError, ValueError, json.JSONDecodeError) as exc:
                 return AgentResult("unknown", None, f"invalid structured output: {exc}", tuple(request_ids), tuple(usage))
             self._publish("validated_action", role=role, request_id=local_request_id,

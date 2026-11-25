@@ -4,6 +4,7 @@ from __future__ import annotations
 import time
 from collections import deque
 from dataclasses import dataclass
+from itertools import count
 from pathlib import Path
 from queue import Empty, Full, Queue
 from threading import Event, Thread
@@ -138,7 +139,7 @@ def _model_handler_factory(*, client_factory, client_options, roles, media_scope
         raise
 
 
-def compose_model_dispatcher(tracking, compiled, *, initial_hold_id: str, client_factory,
+def compose_model_dispatcher(tracking, compiled, *, initial_hold_id: str | None, client_factory,
                              client_options: dict, agent_config_dir: Path, media_scopes=(),
                              config: DispatcherConfig | None = None,
                              sam3_factory=None, demo_reader_factory=None, session=None,
@@ -168,7 +169,7 @@ class AtlasApplication:
     learner/replay and bounded session survive across episodes. No automatic
     retries, model requests, world reset or physics occur on construction.
     """
-    def __init__(self, tracking, *, initial_hold_id: str, agent_config_dir: Path, definition=None):
+    def __init__(self, tracking, *, initial_hold_id: str | None, agent_config_dir: Path, definition=None):
         from atlas_harness.core.session import SessionState
         self.tracking = tracking
         self.definition = definition
@@ -189,14 +190,12 @@ class AtlasApplication:
         return self
 
     def run_episode(self, compiled, *, client_factory, client_options: dict,
-                    max_ticks: int, media_scopes=(), config: DispatcherConfig | None = None,
+                    media_scopes=(), config: DispatcherConfig | None = None,
                     sam3_factory=None, demo_reader_factory=None, cancel=None, realtime: bool = True,
                     seed: int | None = None, progress: ProgressCallback | None = None,
                     panel=None, physics_evaluator=None, model_trace_output=None) -> EpisodeResult:
         if not self._started or self._closed or self._dispatcher is not None:
             raise RuntimeError("episodes require an open, idle application lifetime")
-        if type(max_ticks) is not int or max_ticks < 1:
-            raise ValueError("max_ticks must be a positive integer")
         identity = (compiled.definition.task_id, compiled.definition.definition_digest)
         if self.definition is None:
             self.definition = compiled.definition
@@ -238,7 +237,7 @@ class AtlasApplication:
             )
             self._dispatcher = dispatcher
             before = _fast_metrics(self.tracking.worker)
-            run_dispatcher(dispatcher, max_ticks=max_ticks, cancel=cancel, realtime=realtime,
+            run_dispatcher(dispatcher, cancel=cancel, realtime=realtime,
                            progress=progress, panel=panel, trace_event=trace_event)
             retained = self.session.recent_summaries()
             attempts = tuple(vars(row).copy() for row in retained
@@ -324,7 +323,7 @@ def compose_application(*, simulator, project_root: str | Path | None = None,
                         tracker_config="configs/control/scalebfm.yaml", robot_config="configs/robots/g1_body.yaml",
                         hand_config="configs/robots/revo2.yaml", fast_config="configs/control/fast.yaml",
                         tracker_device="cuda", learner_device="cpu", pending_capacity=4096,
-                        definition=None) -> AtlasApplication:
+                        definition=None, control_mode=None) -> AtlasApplication:
     """Explicitly load local configuration/weights, without starting any worker.
 
     Empty/mismatched catalogs fail before checkpoint loading. Real scene creation
@@ -332,70 +331,88 @@ def compose_application(*, simulator, project_root: str | Path | None = None,
     """
     from .composition import TrackingLoop, project_path, project_root as default_root
     from atlas_harness.storage.reference_catalog import load_reference_catalog
-    from atlas_harness.adapters.brainco.hand import HandController, HandStage
+    from atlas_harness.adapters.hands import create_hand_controller, validate_hand_config
+    from atlas_harness.adapters.brainco.hand import HandStage
     from atlas_harness.learning.config import load_fast_config
     from atlas_harness.learning.control import ActorController
     from atlas_harness.learning.learner import FastLearner
     from atlas_harness.learning.worker import FastTrainingWorker
 
     root = default_root() if project_root is None else Path(project_root).resolve()
-    catalog = (load_reference_catalog(reference_config, project_root=root)
-               if reference_catalog is None else reference_catalog)
-    from atlas_harness.core.reference_entry import StartupEntryConfig
-    entry_config = StartupEntryConfig(**read_config(project_path(reference_config, root)).get("startup_entry", {}))
+    mode = (7 if definition is None else definition.control_mode) if control_mode is None else control_mode
+    if type(mode) is not int or mode not in (1, 2, 7):
+        raise ValueError("control_mode must be integer 1, 2, or 7")
+    if definition is not None and mode != definition.control_mode:
+        raise ValueError("control mode must be resolved in the task identity before composition")
+    catalog = None
+    entry_config = None
+    if mode == 7:
+        catalog = (load_reference_catalog(reference_config, project_root=root)
+                   if reference_catalog is None else reference_catalog)
+        from atlas_harness.core.reference_entry import StartupEntryConfig
+        entry_config = StartupEntryConfig(**read_config(project_path(reference_config, root)).get("startup_entry", {}))
+    elif reference_catalog is not None:
+        raise ValueError("sparse composition cannot accept a prepared motion catalog")
     control = read_config(project_path(tracker_config, root))
+    control["mode"] = mode
     robot = read_config(project_path(robot_config, root))
     hands = read_config(project_path(hand_config, root))
+    validate_hand_config(hands)
     fast = load_fast_config(project_path(fast_config, root))
     if definition is not None:
         for side, modes in definition.hand_modes.items():
             for mode in modes:
+                # Both controllers implement the same semantic stage enum; their
+                # factory-specific configuration is validated independently above.
                 HandStage(mode)
-                pose = "open" if mode == "release" else mode
-                if pose not in hands["sim_only_poses"] or mode not in hands["stage_duration_s"]:
-                    raise ValueError(f"task declares unavailable {side} hand mode: {mode}")
-    for motion in catalog.motions.values():
+    for motion in (() if catalog is None else catalog.motions.values()):
         if (set(motion.body_names) != set(control["selected_body_names"])
                 or set(motion.joint_names) != set(robot["joint_names"])):
             raise ValueError("catalog and tracker must name the same body joints and links")
     from atlas_harness.adapters.scalebfm.tracker import ScaleBFMTracker
     tracker = ScaleBFMTracker(control, robot, project_root=root, device=tracker_device)
-    layout = catalog.motions[catalog.initial_hold_id]
-    joint_order = [layout.joint_names.index(name) for name in tracker.joint_names]
-    body_order = [tracker.body_names.index(name) for name in layout.body_names]
+    startup_fk = None
+    if catalog is not None:
+        layout = catalog.motions[catalog.initial_hold_id]
+        joint_order = [layout.joint_names.index(name) for name in tracker.joint_names]
+        body_order = [tracker.body_names.index(name) for name in layout.body_names]
 
-    def startup_fk(q, root_pos, root_quat):
-        positions, quaternions = tracker.reference_fk(q[:, joint_order], root_pos, root_quat)
-        return positions[:, body_order], quaternions[:, body_order]
+        def startup_fk(q, root_pos, root_quat):
+            positions, quaternions = tracker.reference_fk(q[:, joint_order], root_pos, root_quat)
+            return positions[:, body_order], quaternions[:, body_order]
 
     import hashlib
     import json
     from dataclasses import asdict
     scope = ""
-    if definition is not None:
-        scope = hashlib.sha256(json.dumps({
-            "task_id": definition.task_id, "definition_digest": definition.definition_digest,
+    if definition is not None or mode != 7:
+        scope_fields = {
+            "task_id": "" if definition is None else definition.task_id,
+            "definition_digest": "" if definition is None else definition.definition_digest,
             "joint_names": robot["joint_names"], "body_names": control["selected_body_names"],
             "tcp_sides": ["left", "right"], "action_dimension": fast.dimension,
             "fast": asdict(fast), "hands": hands,
-        }, sort_keys=True, allow_nan=False).encode()).hexdigest()
+        }
+        if mode != 7:
+            scope_fields.update(control_mode=mode, target_semantics="world-tcp-pose-v1")
+        scope = hashlib.sha256(json.dumps(scope_fields, sort_keys=True, allow_nan=False).encode()).hexdigest()
     worker = FastTrainingWorker(FastLearner(fast, device=learner_device, scope=scope))
     tracking = TrackingLoop(
-        simulator, tracker, catalog.manager(),
-        {side: HandController(hands, side=side) for side in ("left", "right")}, hands,
+        simulator, tracker, None if catalog is None else catalog.manager(),
+        {side: create_hand_controller(hands, side=side, dt=.02) for side in ("left", "right")}, hands,
         ActorController(fast, device=learner_device, scope=scope), worker, pending_capacity=pending_capacity,
         startup_entry=entry_config, startup_fk=startup_fk,
     )
-    return AtlasApplication(tracking, initial_hold_id=catalog.initial_hold_id,
+    return AtlasApplication(tracking, initial_hold_id=None if catalog is None else catalog.initial_hold_id,
                             agent_config_dir=root / "configs/agents", definition=definition)
 
 
-def run_isaac_task(compiled, *, client_factory, client_options: dict, max_ticks: int,
+def run_isaac_task(compiled, *, client_factory, client_options: dict,
                    media_scopes=(), project_root=None, reference_config=None,
                    task_config="configs/tasks/box_transport.yaml", demo_manifest=None, sam3_config=None,
                    device="cuda:0", learner_device="cpu", headless=True, seed=None, cancel=None,
                    dispatcher_config: DispatcherConfig | None = None,
-                   reference_sources=None, model_trace_output=None):
+                   reference_sources=None, model_trace_output=None, robot_profile_config=None, control_mode=None):
     """Own the real scene and application lifetimes around an already compiled task.
 
     Optional local tools are enabled only by explicit configuration. Compilation
@@ -409,8 +426,6 @@ def run_isaac_task(compiled, *, client_factory, client_options: dict, max_ticks:
 
     if "robot_rgb" not in media_scopes:
         raise PermissionError("robot_rgb scope is required before launching a model-driven task")
-    if type(max_ticks) is not int or max_ticks < 1:
-        raise ValueError("max_ticks must be a positive integer")
     if demo_manifest is not None and "demo" not in media_scopes:
         raise PermissionError("demo scope is required for the requested demo tool")
     root = default_root() if project_root is None else Path(project_root).resolve()
@@ -418,7 +433,8 @@ def run_isaac_task(compiled, *, client_factory, client_options: dict, max_ticks:
     from atlas_harness.storage.tasks import load_task_package
     from .reference_preparation import prepare_task_catalog
     package = load_task_package(task_config, project_root=root, manifest=demo_manifest,
-                                source_references=reference_sources, reference_config=reference_config)
+                                source_references=reference_sources, reference_config=reference_config,
+                                robot_config=robot_profile_config, control_mode=control_mode)
     if package.definition != compiled.definition:
         raise ValueError("compiled task and selected runtime package differ")
     missing = [name for name, item in package.inspect()["paths"].items() if not item["exists"]]
@@ -427,8 +443,10 @@ def run_isaac_task(compiled, *, client_factory, client_options: dict, max_ticks:
     reference_config, demo_manifest = package.reference_config, package.manifest
     if demo_manifest is not None and "demo" not in media_scopes:
         raise PermissionError("demo scope is required for task media")
-    catalog = prepare_task_catalog(load_reference_catalog(reference_config, project_root=root),
-                                   compiled, package.source_references, project_root=root)
+    catalog = None
+    if package.definition.control_mode == 7:
+        catalog = prepare_task_catalog(load_reference_catalog(reference_config, project_root=root),
+                                       compiled, package.source_references, project_root=root)
     if sam3_config is not None:
         create_sam3_tool(project_root=root, config_path=sam3_config).close()  # Local config only; no CUDA.
     if demo_manifest is not None:
@@ -446,7 +464,7 @@ def run_isaac_task(compiled, *, client_factory, client_options: dict, max_ticks:
                                  hand_config=package.simulation_config["robot"]["hand_config"],
                                  tracker_device=device, learner_device=learner_device) as application:
             return application.run_episode(
-                compiled, client_factory=client_factory, client_options=client_options, max_ticks=max_ticks,
+                compiled, client_factory=client_factory, client_options=client_options,
                 media_scopes=media_scopes, config=dispatcher_config, sam3_factory=sam3,
                 demo_reader_factory=demo, cancel=cancel, model_trace_output=model_trace_output,
                 physics_evaluator=simulator.evaluate_task_geometry,
@@ -458,19 +476,19 @@ def run_isaac_experiment(compiled, *, client_factory, client_options: dict, medi
                          reference_sources=None, task_config=None,
                          demo_manifest=None, sam3_config=None, episodes: int = 10,
                          debug: bool = True, debug_only: bool = False, seed: int = 17,
-                         max_ticks: int = 15_000, device="cuda:0",
+                         device="cuda:0",
                          learner_device="cpu", headless: bool = False, cancel=None,
                          progress: ProgressCallback | None = None, panel_factory=None,
-                         task_package=None, model_trace_output=None) -> ExperimentSummary:
+                         task_package=None, model_trace_output=None, robot_profile_config=None,
+                         control_mode=None) -> ExperimentSummary:
     """Run an isolated debug episode, then a fresh persistent learning group.
 
     The group owns one simulator/application and carries forward only learner state
     and the most recently activated CompiledTask. Results remain bounded in memory;
     ``success`` reports a model finish declaration, while physical evaluation is separate.
     """
-    if (type(episodes) is not int or episodes < 1 or type(seed) is not int
-            or type(max_ticks) is not int or max_ticks < 1):
-        raise ValueError("positive episode/tick counts and integer seed required")
+    if type(episodes) is not int or episodes < 1 or type(seed) is not int:
+        raise ValueError("positive episode count and integer seed required")
     if type(debug) is not bool or type(debug_only) is not bool:
         raise TypeError("debug and debug_only must be booleans")
     if debug_only and not debug:
@@ -488,8 +506,15 @@ def run_isaac_experiment(compiled, *, client_factory, client_options: dict, medi
     from atlas_harness.storage.tasks import load_task_package
     if task_config is None:
         task_config = task_package.config_path if task_package is not None else "configs/tasks/box_transport.yaml"
+    # A preloaded package is an explicit immutable selector. Preserve its profile
+    # during the mandatory runtime reload unless the caller explicitly conflicts.
+    if task_package is not None and robot_profile_config is None:
+        robot_profile_config = task_package.robot_config_path
+    if task_package is not None and control_mode is None:
+        control_mode = task_package.definition.control_mode
     package = load_task_package(task_config, project_root=root, manifest=demo_manifest,
-                                source_references=reference_sources, reference_config=reference_config)
+                                source_references=reference_sources, reference_config=reference_config,
+                                robot_config=robot_profile_config, control_mode=control_mode)
     if task_package is not None and package != task_package:
         raise ValueError("explicit runtime selectors conflict with the supplied task package")
     if (compiled.definition.task_id, compiled.definition.definition_digest) != (
@@ -509,8 +534,10 @@ def run_isaac_experiment(compiled, *, client_factory, client_options: dict, medi
         raise ValueError("reference-only task cannot run a demonstration-bound compilation")
     robot_config = package.simulation_config["robot"]["body_config"]
     hand_config = package.simulation_config["robot"]["hand_config"]
-    base_catalog = load_reference_catalog(reference_config, project_root=root)
-    task_catalog = prepare_task_catalog(base_catalog, compiled, reference_sources, project_root=root)
+    task_catalog = None
+    if package.definition.control_mode == 7:
+        base_catalog = load_reference_catalog(reference_config, project_root=root)
+        task_catalog = prepare_task_catalog(base_catalog, compiled, reference_sources, project_root=root)
     sam3 = None if sam3_config is None else partial(create_sam3_tool, project_root=root,
                                                     config_path=sam3_config)
     demo = None if demo_manifest is None else demo_reader_factory(demo_manifest, project_root=root)
@@ -535,7 +562,7 @@ def run_isaac_experiment(compiled, *, client_factory, client_options: dict, medi
                                          definition=package.definition) as debug_application:
                     debug_result = debug_application.run_episode(
                         compiled, client_factory=client_factory, client_options=client_options,
-                        max_ticks=max_ticks, media_scopes=media_scopes, config=config,
+                        media_scopes=media_scopes, config=config,
                         sam3_factory=sam3, demo_reader_factory=demo, cancel=cancel,
                         progress=progress, panel=panel, model_trace_output=model_trace_output,
                         physics_evaluator=simulator.evaluate_task_geometry,
@@ -555,7 +582,7 @@ def run_isaac_experiment(compiled, *, client_factory, client_options: dict, medi
                             break
                         result = application.run_episode(
                             latest, client_factory=client_factory, client_options=client_options,
-                            max_ticks=max_ticks, media_scopes=media_scopes, config=config,
+                            media_scopes=media_scopes, config=config,
                             sam3_factory=sam3, demo_reader_factory=demo, cancel=cancel,
                             progress=progress, panel=panel, model_trace_output=model_trace_output,
                             physics_evaluator=simulator.evaluate_task_geometry,
@@ -568,7 +595,7 @@ def run_isaac_experiment(compiled, *, client_factory, client_options: dict, medi
     return ExperimentSummary(debug_result, tuple(results), latest)
 
 
-def run_dispatcher(dispatcher: ModelDispatcher, *, max_ticks: int, cancel=None,
+def run_dispatcher(dispatcher: ModelDispatcher, *, cancel=None,
                    realtime: bool = True, progress: ProgressCallback | None = None,
                    panel=None, trace_event=None) -> tuple[bool, str]:
     """Keep physics ticking during network work; only consume ready model output.
@@ -576,14 +603,14 @@ def run_dispatcher(dispatcher: ModelDispatcher, *, max_ticks: int, cancel=None,
     Real-time pacing prevents a fast simulator from ageing every API request by
     minutes of simulated time. It is not a claim of hard real-time scheduling.
     """
-    if type(max_ticks) is not int or max_ticks < 1:
-        raise ValueError("max_ticks must be a positive integer")
     deadline = time.monotonic()
     handoff = None if progress is None else _ProgressHandoff(progress)
     try:
         dispatcher.start()
-        for loop_index in range(max_ticks):
+        for loop_index in count():
             if cancel is not None and cancel.is_set():
+                if not dispatcher.terminal:
+                    dispatcher._terminate(False, "cancelled")
                 break
             try:
                 dispatcher.tick()
@@ -616,7 +643,7 @@ def run_dispatcher(dispatcher: ModelDispatcher, *, max_ticks: int, cancel=None,
                     for event in events:
                         handoff.submit({"type": "model", "event": event,
                                         "stage": dispatcher.stage,
-                                        "reference_id": dispatcher.tracking.references.current_motion_id,
+                                        **dispatcher.execution_status,
                                         "hand_stages": dict(dispatcher.hand_stages)})
             status = {"task_id": dispatcher.context.task_id,
                       "definition_digest": dispatcher.context.definition_digest,
@@ -625,10 +652,8 @@ def run_dispatcher(dispatcher: ModelDispatcher, *, max_ticks: int, cancel=None,
                       "attempt": dispatcher.context.attempt_id,
                       "spec_version": dispatcher.context.spec_version,
                       "stage": dispatcher.stage,
-                      "reference_id": dispatcher.tracking.references.current_motion_id,
                       "tick": dispatcher.tracking.tick_index,
-                      "reference_frames_remaining": dispatcher.tracking.references.frames_remaining,
-                      **dispatcher.tracking.references.continuation_status}
+                      **dispatcher.execution_status}
             if loop_index % 5 == 0 or dispatcher.terminal:
                 update_status = getattr(panel, "update_status", None)
                 if callable(update_status):
@@ -645,10 +670,6 @@ def run_dispatcher(dispatcher: ModelDispatcher, *, max_ticks: int, cancel=None,
                 else:
                     # Do not burst through accumulated time after a slow render.
                     deadline = time.monotonic()
-        if not dispatcher.terminal:
-            reason = ("cancelled" if cancel is not None and cancel.is_set()
-                      else f"control tick limit reached ({max_ticks})")
-            dispatcher._terminate(False, reason)
         return dispatcher.success, dispatcher.reason
     finally:
         try:

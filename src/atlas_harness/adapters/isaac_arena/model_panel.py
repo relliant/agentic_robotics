@@ -55,6 +55,10 @@ class ModelOperationPanel:
                   ("definition_digest", "Definition digest"), ("stage", "Stage"),
                   ("reference_id", "Reference"), ("hand_stages", "Hands"),
                   ("tick", "Tick"))
+        if state.get("control_mode") in {1, 2}:
+            labels = tuple(item for item in labels if item[0] != "reference_id") + (
+                ("control_mode", "Control mode"), ("target_id", "World target"),
+                ("target_state", "Target curve"))
         rows = []
         for key, label in labels:
             value = state.get(key)

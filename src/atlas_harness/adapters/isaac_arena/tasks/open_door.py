@@ -97,9 +97,10 @@ class OpenDoorTaskPlugin:
         elif self._initial_joint_positions is None or self._initial_joint_velocities is None:
             raise RuntimeError("OpenDoor lost its captured native initial joint state")
         import torch
-        indices = torch.tensor([0], dtype=torch.int32)
-        self._view.set_dof_positions(self._initial_joint_positions, indices)
-        self._view.set_dof_velocities(self._initial_joint_velocities, indices)
+        position_indices = torch.tensor([0], dtype=torch.int32, device=self._initial_joint_positions.device)
+        velocity_indices = torch.tensor([0], dtype=torch.int32, device=self._initial_joint_velocities.device)
+        self._view.set_dof_positions(self._initial_joint_positions, position_indices)
+        self._view.set_dof_velocities(self._initial_joint_velocities, velocity_indices)
         self._handle_reference = None
         self._unlocked = False
         self._capture_and_lock()
@@ -260,7 +261,6 @@ class OpenDoorTaskPlugin:
         if self._view is None or self._leaf_index is None:
             raise RuntimeError("OpenDoor live physical leaf view is unavailable")
         import torch
-        indices = torch.tensor([0], dtype=torch.int32)
         if self._live_leaf_defaults is None:
             self._live_leaf_defaults = {
                 "stiffness": float(self._view.get_dof_stiffnesses()[0, self._leaf_index]),
@@ -280,10 +280,18 @@ class OpenDoorTaskPlugin:
         values["damping"][0, self._leaf_index] = damping
         values["max_force"][0, self._leaf_index] = max_force
         values["joint_friction"][0, self._leaf_index] = joint_friction
-        self._view.set_dof_stiffnesses(values["stiffness"], indices)
-        self._view.set_dof_dampings(values["damping"], indices)
-        self._view.set_dof_max_forces(values["max_force"], indices)
-        self._view.set_dof_friction_coefficients(values["joint_friction"], indices)
+        self._view.set_dof_stiffnesses(
+            values["stiffness"], torch.tensor([0], dtype=torch.int32, device=values["stiffness"].device)
+        )
+        self._view.set_dof_dampings(
+            values["damping"], torch.tensor([0], dtype=torch.int32, device=values["damping"].device)
+        )
+        self._view.set_dof_max_forces(
+            values["max_force"], torch.tensor([0], dtype=torch.int32, device=values["max_force"].device)
+        )
+        self._view.set_dof_friction_coefficients(
+            values["joint_friction"], torch.tensor([0], dtype=torch.int32, device=values["joint_friction"].device)
+        )
 
     def _dynamic_control_leaf(self):
         """Resolve the installed native articulation/leaf DOF; no USD-angle substitute."""

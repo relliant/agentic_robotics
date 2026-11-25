@@ -1,10 +1,165 @@
 # 实施状态与剩余接线
 
-更新：2026-11-24。这是独立实现的进度说明，不是 ATLAS 官方 harness、论文数值复现或机器人任务成功报告。
+更新：2026-11-25。这是独立实现的进度说明，不是 ATLAS 官方 harness、论文数值复现或机器人任务成功报告。
 
 **当前模型用量规则：** 用户于2026-11-23要求删除全部本地模型用量上限，覆盖本文历史段落中的“在线默认保持”。在线/离线均不设字符、token、帧数、媒体字节、工具轮数或请求时长额度；保留显式取消、数据授权/来源/schema和物理/数值执行防护，不要依据历史诊断恢复限制。
 
 **当前动作接纳规则（同日后续明确覆盖）：** 用户要求“动作不新鲜也没关系，直接接受动作”“取消所有门控”。已删除模型动作/证据年龄、辅助复核否决、抓握/支持/释放/完成前置、25 HOLD tick、阶段/手命令配对、参考支撑/后继/stop图资格和retry次数上限。保留实际来源/帧时间对应、当前episode/attempt/spec身份、动作schema、有限数值/物理范围、连续执行、背压、显式取消和跌倒终止。unknown仍是unknown，但不是项目否决动作的许可规则。后文旧规则及旧fixture仅作历史记录。修复本身没有启动Isaac/API；用户随后要求原场景全流程录像，第四次debug已实际接纳并激活1个模型动作，但在815tick/16.30秒的BIMANUAL_REACH阶段跌倒。等待参考的累计yaw未改，完整任务仍未成功；详见后文第四次运行结果。
+
+## 固定 ScaleBFM mode 1／2／7 已实现并通过离线接线验证（2026-11-25）
+
+用户批准[实施计划](/home/sia_luo/.claude/plans/fluffy-humming-goose.md)：同时支持 mode 1 双 TCP 世界位姿、mode 2 双 TCP＋pelvis，以及兼容的默认 mode 7 全身 reference；**每个 application 固定一种模式，关闭／重建才能切换**。本项只授权实现与离线验证，未调用真实模型服务、Isaac 或硬件，也未接入 cuRobo IK／第二身体控制器。后文历史原生结果不因本次修改重新解释。
+
+- `--control-mode {1,2,7}` 在输入检查、digest、编译与 composition 前解析，优先级为 CLI → task → 7。默认／显式 mode 7 的14组任务／机器人 baseline digest 与完整 public context 保持精确一致。mode 1／2 的 task identity、learner／snapshot scope 隔离；动作不能换 mode。
+- 稀疏模式仍调用 TaskCompiler，但返回语义编译 `segments: []`。不加载 motion/catalog，不做 mode-7 预热，不建 full-body startup bridge；已有任务的 reference 声明在此模式未使用。显式授权 demo 可选，无绑定 reader 时不提供 demo 工具。模式选择不改七任务 YAML、原场景或独立评价。
+- `world_targets` 接受 world Z-up 米制位置和可选 wxyz 朝向；省略部位保留原轨迹、省略朝向保留旧命令目标。public robot context／提示明确 TCP 是**配置中的虚拟、未标定工具坐标**，不是 wrist 原点或物体 pose；即使省略 robot profile 也公开该含义。新目标从当前生成位姿／导数连续接续，默认2s且必要时延长以保持0.008m/tick；没有新的幅值／usage／episode 限额。
+- SparseTargets 独占稀疏50Hz目标时钟，preview不推进。冻结 actor 使用官方 mode mask，保留 named P/I、三帧 raw history、六帧 future 和原 PD 公式；实测 root 始终用于 world/local 转换。插值完成继续闭环保持，不等于实测到达、任务成功或 mode-7 terminal wait。
+- 独立手命令、profile、fast residual、slow revision、world-preserving retry 保留。稀疏 bias 使用 episode 初始实测 pelvis 朝向作固定存储锚点，身体转向或 mode-2 pelvis 更新不拖动世界目标；先吸收 residual 再 reset，不清空累计 bias／探索 RNG。profile 指定的适应不会因曲线结束自动停用。目标安装后的 profile 故障按 control fault 终止，不吞为 action rejection 后继续执行。
+
+**最终离线证据：** [验证目录](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/sparse-modes-20261125.efy4q3v8/final-_hqlev7b)与[汇总](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/sparse-modes-20261125.efy4q3v8/final-_hqlev7b/verification.json)。实际 spawned fake TaskCompiler／角色 worker／parser／dispatcher，加真实冻结 CPU checkpoint 和假反馈，mode1 Dex3／mode2 Revo2 分别走目标、单手更新、保持、slow revision、retry、finish；另测 abort、取消与故障，共186／181／156／4／4个假反馈 ticks。均只 reset 一次、无残留新子进程；fake 独立 geometry 均 false，模型 finish 不是物理成功。主链的 tracking profile 不启用 fast，另用真实控制模块验证适应、c/n/u/x/next-c、TCP往返、固定锚点、吸收与 explicit release。105项运行源码／配置前后hash不变；29项CLI help/status、七任务×三模式inspect、compileall与diff-check全部exit0。
+
+[独立 tracker／目标数值检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/sparse-modes-20261125.efy4q3v8/targets/verification.json)验证 mode1/2 inactive槽扰动不改变输出，独立 task267 特征误差≤2.3842e-7；近π且非零速度的中途换目标，位置／角速度有限差分误差分别≤1.5587e-6／5.8950e-6（epsilon=1e-5s）。mode7 对实际 before tracker 进行5次变动 future／历史的配对 CPU 调用，raw、target、history全相同；before快照与HEAD tracker SHA一致。另有[mode7 terminal-wait／bridge／active-observe回归](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/sparse-modes-20261125.efy4q3v8/mode7_ported/results.json)、same-ID repeat 与实际CPU 1→2→7→1 application生命周期／错scope snapshot拒绝检查。旧fixture接口漂移和首轮 unavailable-tool 失败证据保留，不恢复已删 caps/gates。
+
+**范围边界：** 本项未改物理／资产／增益／P-I映射／学习网络、loss或探索设置。134项 dirty-tree baseline 中另发现共享投影的并行 Door 修复，且CLAUDE／本文含并行Door文档更新；这些不归为本项修改、不回滚。最终检查使用当时当前投影。CPU／假模型／假反馈与静态检查均不证明 mode1/2 原生站稳、抓取或任务成功；本次没有新视频或Mac交付。
+
+## 六项既有录像已交付 Mac；后续 Door／Football 验证请求（2026-11-25）
+
+用户要求严格按“先交付已结束录像，再修复开门，最后重跑开门和足球”执行。第一步已完成：[交付包](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/atlas_task_recordings_20261125_dogr0tf8/README.md)包含 DoubleDesk／Warehouse／Boxing／Sofa／Door／Football 六项最新已结束 episode，24个视频、314个payload，共399680671bytes，加一份manifest。Box既有包未重复传输。Mac目录为 Downloads/atlas_task_recordings_20261125_dogr0tf8；Mac实际逐文件SHA-256及manifest校验全部匹配。[回传回执](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/atlas_task_recordings_20261125_dogr0tf8_mac_receipt.json)已在主机再次核对SHA=a3199f4ed2340318a650d377cd818ab324459ae59986c2b4c947b2393efcc313；manifest SHA=6db1671e7a1e6cd2fe2d9b5de5359d3d10b874750cca79694703c2a30bb4139d。
+
+- 12路完整原片；Warehouse／Boxing／Sofa共9个已完成公开过程视频；DoubleDesk双sidebar与Door单sidebar共3个只覆盖部分公开过程的伴随视频。各自失败／遮挡及incomplete状态原样保留。
+- Door现存旁栏经[独立审计](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/door-sidebar-delivery-audit-fjAQqpRq/door_sidebar_delivery_audit.json)通过full decode及9621帧／50Hz／PTS0..192.40全对齐。主代理看过首末图：可见excerpt、incomplete和末帧truncated标记。视频有效不等于完整公开文本覆盖。
+- DoubleDesk／Door完整replay／manifest仍缺，Door还缺机器人sidebar，Football未制作sidebar／replay；未重启停止的renderer。包内229个公开trace／status文件保持原记录。历史报告中的Mac pending只表示其编写时点，不修改封存报告。
+- 这些是修复前、不同批次的运行，不能算统一成功率，也不是修复后验证。随后只做窄Door投影修复及离线检查，再各一次串行Door→Football fresh-model Dex3 debug-only；当前尚无新原生结果。
+
+## Door 残差可行性投影修复及最终离线复核（2026-11-25）
+
+[修复报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/door-projection-repair-20261125.du9e0w9w/repair_report_zh.md)记录窄修改及中间失败。仅改共享learning投影与learner无解mask/异常清理；控制器、场景、评价、P/I、冻结ScaleBFM、fast初始化/探索及配置不变。保留每坐标±.12m残差、±.008m/tick变化、[.12,.85]m间距和原1e-6数值容差。旧合法candidate/previous原样返回；两者失败才在真实残差交集构造相对向量box与间距球壳交点，恢复左右残差后复核。真正无解明确报错，不下发有限但非法的诊断witness，也不以NaN作mask替代。
+
+- [主代理最终集成检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/door-projection-repair-20261125.du9e0w9w/parent_final_integration_report.json)：CPU/CUDA各float32/64精确切线、n/previous/delta梯度及五步递归、空交集检查通过。实际加载正式fast配置128×128/ensemble3/horizon5，真实replay/actor更新的新旧loss和所有更新权重完全相同且有限；200步带探索控制u/delta/x完全相同；真实无解保持控制状态、恢复learner梯度标志/prior冻结且不更新actor。
+- [主代理独立box oracle](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/door-projection-repair-20261125.du9e0w9w/parent_final_oracle_report.json)：CPU float32/64各8192行，每种6534合法/1658无解，4604旧合法输出精确保留，1930旧误判被恢复；三个输入的梯度均有限，旧合法路径三类梯度完全相同。NumPy独立枚举64顶点并计算最近点；分类排除2e-6边界带，所有接纳输出另外按原容差检查，不声称覆盖所有浮点输入。
+- 第一版曾漏掉spacing合法但幅值/slew交集为空的情况，并在未激活sqrt(0)分支污染nominal/previous梯度。主代理实际复现的两个red报告及中间源码保留。最终完整合法性检查与求sqrt前有限替身修正了这些具体反例，不覆盖历史证据。
+- 此处是合成状态数值/真实学习控制模块证据，没有新API/Isaac，也不能重建旧Door原生故障tick。最终CLI/范围检查和共享输入冻结后，只执行本次请求的Door→Football各一次fresh-model正式Dex3 debug-only；旧同ID参考重复执行修复保持。
+
+## 足球重跑已关闭；同 ID 参考重复执行修复（2026-11-25）
+
+用户在看到足球长时间不动后要求“结束本次仿真，保存证据后修复”。发出任何取消前，模型已主动 abort，原生与录像正常收尾；没有发送 cancel-file、Event 或信号。以下足球是祖先材质补正后的**一次独立 fresh-model Dex3 debug**，不是下节五任务批次里没有 EpisodeResult 的启动失败，也不是执行逻辑修复后的运行。
+
+- [本次足球结果](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/football-dex3-ancestor-retry-20261125.ydiyqdey/result_analysis.md)：12445 ticks／248.90s，native 0／outer 1，模型 finish=false，独立评价完成且 geometry=false，最终阶段 EXECUTE_SECOND_TRACKING_KICK。29 个 runtime worker submissions 不是 API 次数；29 accepted／27 activated／0 rejected／26 completed 不是实际踢球次数，两个 tracking attempt 标签也不证明两次真实踢球。fast 各计数和 slow revision 均为0。
+- 原生有效 physics material 检查已通过：实际 Ball instance-proxy collider 解析到 Ball 祖先绑定的专用材质，static friction=.5、dynamic friction=.4000000059604645（.4 的 float32 表示）、restitution=.75、max/max combine。旧绑定 blocker 已跨过；剩余 instance collision-property warnings 不被抹除，不代表所有覆盖值生效，也不证明踢球成功。
+- 双原片各12446帧、50Hz、PTS0..248.90，已有完整解码与逐帧 PTS 核验。主代理看过末帧：机器人直立、足球在机器人与球门之间地面，球门部分裁切；只作样本观察。[90文件 SHA-256 封存](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/football-dex3-ancestor-retry-20261125.ydiyqdey/football_evidence_manifest.sha256.json)保留31个 complete 状态、errors=[]、dropped=0；parent586条、worker546条、合计1132条公开记录。[原生关闭核验](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/football-dex3-ancestor-retry-20261125.ydiyqdey/main_native_closure_verification.json)在修改源码前确认无本批进程，168项运行前／运行后／当时现存输入完全相同。
+
+**根因与窄修复。** terminal wait 保留原有限参考 ID，旧 dispatcher 因 ID 相同调用 `continue_current`，只更新阶段／手状态，不重新排程，因此同 tick activated → completed。只修接纳分支仍不够：`_commit_proposal` 先于 `tracking.tick`，延迟激活分支仍会看见旧 ID，在桥接前提前激活，随后被 bridge ID 切换清掉。现在仅改 dispatcher 两处条件：正在执行的同 ID 仍即时更新且不 rewind；耗尽后的显式重复选择走既有 proposal／physical entry／commit，并且在 terminal wait 不激活，等实际目标参考成为 current 后才应用手命令、profile 和 planned offset。带 reference 的 observe 同样适用；无 reference 的 observe 不自动重播。
+
+[真实 dispatcher 回归](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/reference-repeat-repair-20261125.8zz5364k/dispatcher_regression_report.json)使用真实 `_tick()` 和 ReferenceManager、fake tracking／worker，对照修前源码及[主代理用归档中间版本重新复现的失败证据](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/reference-repeat-repair-20261125.8zz5364k/dispatcher_acceptance_only_reproduction.json)，验证延迟激活、execute／observe 重复、运行中同 ID 不 rewind、背压和多轮生命周期。[真实足球源与桥接检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/reference-repeat-repair-20261125.8zz5364k/football_reference_report.json)使用本次归档编译绑定、正式 Dex3、CPU production FK／bridge 和实际 XML hard limits：119帧半开区间[0,2.38)，初始 start 仅一次，两轮耗尽后的重复分别经过101帧桥，目标 payload 0..118 每轮恰好一次；target0 是桥尾 payload，不另重复源帧0。从当前终点作非零世界 XY／yaw 接续，不重置世界，并非强行保持第一次执行的同一 SE(2) 数值。源数组不变。这些是离线调用／数值证据，不是新的 Isaac 物理／模型服务／actor inference 或踢球成功；fake world/history/bias 检查不代替真实 tracker 状态证明。
+
+ReferenceManager、物理、P/I、冻结 ScaleBFM、fast 初始化／探索／独立限制、任务定义／评价／资产均未改；未恢复 episode／模型／动作上限。修复阶段未再启动 native/API。运行时不变的168项 hash 与运行后 dispatcher／文档修改明确分开，旧失败证据不重标。
+
+### 七任务与后处理最新口径
+
+[七任务最新比较 v2](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/seven-task-latest-results-20261125.dvCJF3/latest_seven_comparative_v2_zh.md)是不同批次／修订／cap条件的描述性汇总，**不报告合并成功率**。Box208.62s模型abort、DoubleDesk300s旧ticklimit、Warehouse53.18s和Boxing135.04s模型finish但geometry=false、Sofa28.10s按既有evaluator两者true、Door192.40s控制故障、Football248.90s模型abort。Sofa仍不证明seat-force分支或长期稳定。
+
+- Box旧包公开渲染／全审计／Mac hash交付完成，不重复；Warehouse／Sofa／Boxing公开渲染与全审计已完成，主代理看过实际样本，Mac未交付。Boxing replay为197250帧／789页，覆盖713条记录（393公开事件＋320receipts）。这覆盖下文“renderer仍运行／审计pending”的旧时点状态。
+- Door旧renderer已停止，原因未知，仅留下第三人称 sidebar，缺机器人 sidebar／完整 replay／manifest；保留末尾 unfinished worker，不重启。DoubleDesk原片／两sidebar有部分审计，完整replay／manifest仍缺，旧renderer不重启。新足球仅完成raw evidence封存，public sidebar／replay与Mac交付尚未进行。
+- [Door投影独立复核](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/seven-task-latest-results-20261125.dvCJF3/door_projection_parent_verification.json)进一步证明：现有顺序投影在float32／float64均可能误报 impossible，而同一约束有可行残差（spacing=.8485568889m、max amplitude=.1110653058m、max slew=.00789511763m）。这是CPU反例，不是原生故障tick重建；仍缺bias／planned／residual／proposal／cursor，不能认定上次Door必由该算法缺陷造成。此次没有修改Door投影，也没有重跑Door。
+
+## Episode 去限与五任务原生接入修复（2026-11-25；五次原生尝试已关闭，以下保留当时结果）
+
+用户已批准删除 episode tick limit，而非提高上限。CLI、四个 runtime API 和当前录像入口已移除 `max_ticks`；实际循环使用无界计数，没有替代墙钟／动作／请求上限。模型 finish／abort、协作取消、跌倒、真实控制／worker 故障和资源清理保持，50Hz 节拍和选定 episode 数量不变。[去限运行时v2检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/episode-unlimited-native-fixes-20261125.n64dchea/runtime_checks/unlimited_runtime_v2_report.json)使用真实 `run_dispatcher`／`ModelDispatcher` 配 fake tracking／worker：先execute，terminal wait超过15000ticks后接纳observe，再分别由finish／abort于15002ticks结束，各3个接纳动作和3002次状态更新。初版另覆盖15021tick协作取消、fall／control／fatal worker fault及异常清理，手动dispatcher15027tick迟到finish；不把初版手动tick称为runtime循环测试。四API旧keyword均TypeError，CLI／录像旧flag均明确拒绝。真实direct-task／debug-main编排配应用／simulator替身执行1个direct、1个debug和选定3个main；[关闭顺序检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/episode-unlimited-native-fixes-20261125.n64dchea/runtime_checks/close_order_report.json)实际断言debug已关闭再compose main。当前录像取消fixture确认同Event、返回结果后finalize capture。以上没有Isaac／真实模型／encoder，不是原生物理验收。
+
+启动前完成的五项窄修改为：Warehouse/Sofa 三处初始位置字符串改为数值；Boxing 接受冻结 tuple；Football 在现有 post_spawn 创建并验证同数值球体物理材质；Door 按每个状态／属性缓冲区设备生成 int32 索引。保留场景／随机化／评价数值及1ms×20、fall .30、P/I、冻结 actor 和 fast 配置。**后续原生验收表明Football修复不完整**：创建成功不代表对instance内碰撞体的绑定生效；以下离线检查不能覆盖这项原生缺口。
+
+- [五项场景工厂检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/episode-unlimited-native-fixes-20261125.n64dchea/plugin_checks/scene_factories_report.json)：实际task package、正式显式Dex3选择、launcher解析、真实plugin.make_scene_cfg配严格配置替身。UsdFileCfg使用安装源码及继承字段契约，旧physics_material参数明确拒绝；实际初始pos/rot/scale/size有限且为数值。不是原生场景。
+- [最终材质与Door生命周期检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/episode-unlimited-native-fixes-20261125.n64dchea/plugin_checks/material_and_door_report.json)：真实Football.post_spawn配精确导入替身，10组成功／missing Ball／invalid material／无collider／错误有效binding／helper异常／系数错误或非有限／combine错误／只有all-purpose绑定检查。有效材质按physics purpose解析，使用TraverseInstanceProxies，float32系数误差仅作1e-6表示容差，诊断保存实际系数和collider路径。Door不替换reset／capture_and_lock／after_control_tick／restore或writer，实际执行两次初始状态恢复→锁定→转动handle→解锁→USD／tensor／dynamic-control恢复，20次setter索引均与实际CUDA状态／CPU属性设备一致，4次dynamic-control写入，非leaf数组及初始状态保持。USD/PhysX仍为替身，不能称原生验证。
+- [Boxing最终检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/episode-unlimited-native-fixes-20261125.n64dchea/plugin_checks/boxing_final_report.json)：实际包的两个frozen cylinders通过，list/tuple均可用，六类空／坏字段／非Mapping结构仍拒绝，原配置不变。早期plugin v1/v2的文本检查及不完整生命周期fixture保留为历史，不将其当作最终完整验证。
+- [输入范围检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/episode-unlimited-native-fixes-20261125.n64dchea/scope_report.json)：133项修改前源码／配置／文档／当前录像工具中仅12项批准路径改变；两份YAML逐字仅三token修正，只有Warehouse/Sofa显式Dex3 digest改变，其余五task不变。不重绑旧artifact／learner。CLI help/status、七task inspect、compileall、diff-check通过；status仍仅本地presence。
+- [新批次编排检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/five-task-dex3-unlimited-20261125._dt8svx7/batch_offline_report.json)：七组严格subprocess替身检查确认五项顺序／debug-only／无cap、每项仅一次、共享输入漂移／缺finalization／已有native／服务active／STOP_BATCH不启动下一项；无API或仿真。
+
+### 新五任务原生验收：全部关闭，既有独立评价通过1项
+
+[新批次结果分析](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/five-task-dex3-unlimited-20261125._dt8svx7/result_analysis.md)与旧六次批次分开。按warehouse_navigation → boxing_bag → football_single → sit_sofa → open_door顺序各一次fresh-model Dex3 debug-only，5 attempted、无unattempted、stopped_reason=null；没有DoubleDesk／box重复集或Revo2／main。批次exit0只表示调度闭合。
+
+| 任务 | ticks / 仿真秒数 | 每路原片帧数 | native / outer | 模型finish | 独立geometry | 实际终止 |
+|---|---:|---:|---|---|---|---|
+| Warehouse | 2659 / 53.18 | 2660 | 0 / 0 | true | false | 模型结束，明确目的地区域占用仍unknown |
+| Boxing | 6752 / 135.04 | 6753 | 0 / 0 | true | false | 模型结束，明确实际impact未确认 |
+| Football | 无EpisodeResult | 无录像 | 0 / 1 | 未评价 | 未评价 | fresh编译通过，post_spawn有效材质绑定失败 |
+| Sofa | 1405 / 28.10 | 1406 | 0 / 0 | true | true | 按未改动的独立评价器通过 |
+| Door | 9620 / 192.40 | 9621 | 0 / 1 | false | false | nominal/handoff手间距控制故障 |
+
+- [主代理闭合核验](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/five-task-dex3-unlimited-20261125._dt8svx7/main_native_closure_verification.json)使用既有精确runtime argv分类器，确认无native／recorder进程；167项输入在prelaunch、批次结束文件和主代理复核时完全相同。各任务前后输入不变。该核验发生在随后文档／Football源码补正之前；不得称补正后的hash仍等于运行时hash。
+- 原生四集都短于300s；没有ticklimit终止，但越旧界限的证明来自前述15002tick真实runtime＋fake边界检查，不能由本批短集代替。模型finish与独立评价分报，不因前两项finish就判物理完成。
+- Football实际compiler归档含validated_action、成功worker_result与complete status。安装的`apply_nested`跳过instance根，未给`/World/envs/env_0/Ball/geometry/mesh`绑定；最终有效physics-purpose检查如实失败。最终预启动fixture已经使用TraverseInstanceProxies，缺口是binder stand-in没有复现真实helper的instance skip／no-op，而不是当前代码仍用旧predicate。原始失败日志及[只读诊断](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/five-task-dex3-unlimited-20261125._dt8svx7/football_single/material_binding_readonly_diagnosis.md)保留。批次关闭后源码改为在可编辑Ball祖先直接绑定相同材质，保留强physics-purpose和有效collider检查。[补正v2检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/five-task-dex3-unlimited-20261125._dt8svx7/football_single/ancestor_binding_offline/results_v2.json)实际执行AST提取的已安装decorator及binder源码，复现instance skip/no binding；生产helper配严格替身验证精确配置／一次祖先Bind／purpose／strength／proxy遍历和七类失败，另验证真实post_spawn惰性导入接线（该接线用例拦截helper，并非完整USD集成）。v1只是镜像算法，不能称安装helper执行。项目compileall和diff-check通过；真实USD继承／原生效果仍未验证，没有追加Kit或仿真。
+- Door已越过旧reset索引设备错误，进入真实控制；最终阶段WIDEN_DOOR_OPENING_WITH_LEFT_HAND，报`control fault: ValueError: nominal/handoff command cannot satisfy hand spacing within limits`。[只读v2定位](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/five-task-dex3-unlimited-20261125._dt8svx7/open_door/spacing_fault_readonly/diagnosis.md)确认抛出点是ActorController.command的残差投影：候选及上一残差叠加当前nominal都不满足[.12,.85]m间距，发生于本次tracker／手／physics下发前，不是continue_handoff路径。按真实slice_reference_motion读取[5.10,7.12)的101源帧，未编辑参考TCP间距为.4404619366–.8199646139m，不能据此重建原生故障：实际bias、planned edit、previous residual、proposal、slew与cursor没有终端记录。null TCP字段不代表旧偏置被清除；末尾fast计数是post-finalization累计快照，不是所有更新只发生在finalization。保留物理限制，不声称物理不可达或模型规划缺陷。没有完整原生reset/lock/unlock/restore各阶段遥测证明。
+- Sofa主代理实际看末帧，呈坐姿在沙发左端/前缘；既有evaluator可通过proxy力范数>=5N或至少两个proxy几何入区，native仅保存boolean，不能区分分支或证明承重力／长期稳定。模型辅助seated predicate仍unknown。
+- 四任务原始双视角的encoder和supervisor视频检查通过；主代理已查看全部首末双视角。Boxing悬袋、Door隔墙仍局部遮挡，不称全程全身无遮挡。部分spectator元数据文字残留translation-following，而实际固定eye/target采样未动；差异保留在审计，不改sealed manifest。
+- 四任务公开过程renderer已经且只启动一次，完整分页／source／receipt审计、最终样本复核及Mac逐hash交付仍pending。Door含20worker traces而仅19worker results/complete statuses，必须保留末尾unfinished，不由已完成归档的errors=[]宣称全部完整。Football只交付真实日志/公开编译记录，不造占位视频。
+
+旧DoubleDesk renderer现已停止，停止原因未知；两原片与两旁栏各15001帧、50Hz、PTS0..300已通过[部分审计](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/six-task-dex3-semantic-v3-20261125.l0wnh3zw/double_desk_public_process_postprocess/partial_sidebar_audit.json)。完整replay和render_manifest缺失，未重启或宣称完整交付；这与新五项验收及更早已交付包保持分离。
+
+## 无阈值语义与执行检查放宽（2026-11-25；实现及离线验收完成，六次尝试均已结束）
+
+用户已批准新方案并明确要求开始执行，替代上一轮失败报告中“只澄清 schema、保留 required”的历史建议。该旧报告、五份失败 proposal 和足球 provider 错误原样保留；新一轮不是把旧错误重新标成成功。
+
+- 任务包升级到 schema3：移除活动 `predicate_params` 和 outcome 的 `required/min_frames/min_span_s/stable_s/stable_predicates`，outcome 名称仅作为空报告／路由标签，不新增 AND/OR 或自动成功。指令、objectives、实体／谓词描述与独立 geometry evaluation 保持。旧模型字段在解析入口有说明地丢弃，不吞掉其他身份／来源／数值／schema 错误。
+- 旧 v1/v2 配置在内存规范化后计算新 digest；七份用户任务及 template 仅迁移 schema 与上述语义字段。场景、plugin_config、参考、初始姿态、物理和独立评价保持原值；旧 artifact／learner 不静默改绑新身份。慢修订只保留 entities/completion phrase，废弃字段专有 patch 不产生新 spec。
+- 执行层移除 startup 六项人为运动上限、startup metadata 速度跳变拒绝及 generic bridge 的同类中段拒绝；保留诊断、2s/50Hz插值、有限数值、FK、真实关节硬限位 hull、SO(3)、端点和 raw hold-loop 接续。手部由 soft range 改按 articulation hard range，body29 PD targets 不变。
+- 保持 1ms×20、用户 fall `z<=.30m`、资产／质量／惯量／增益／碰撞、P/I／冻结 ScaleBFM、独立 fast residual／探索／初始化及 `.008m/tick` TCP 平滑。放宽本地执行拒绝不等于物理成功或动力学改善。
+- 离线整合通过并冻结共享输入后，按 double_desk → warehouse_navigation → boxing_bag → football_single → sit_sofa → open_door 顺序各做一次 fresh-model Dex3 debug-only，全程双视角与公开过程；不重复 box、不加 main 或 Revo2。足球先前仅有未知下层原因的 ResponsesClientError，语义改动不被称为 provider 修复。
+
+本次修改前123项输入快照位于[semantic-relaxation-20261125.o1hjbavm](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/semantic-relaxation-20261125.o1hjbavm)。实现及离线验收已完成：
+
+- [真实源归档proposal回放](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/semantic-relaxation-20261125.o1hjbavm/semantic/actual_source_archive_report.json)使用正式Dex3任务定义、实际source mapping／timestamp／frame count，五份历史proposal只在内存fixture修改新身份，再通过真实compile_task及prepare_task_catalog：双桌10段、导航2段、拳击9段、沙发3段、门12段。原trace不改，也不是fresh API编译；早期宽泛0..1000s catalog fixture不作为实际源验证证据。
+- [语义检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/semantic-relaxation-20261125.o1hjbavm/semantic/report.json)通过八配置、v2限定字段迁移／v3严格空outcome、compiled round-trip／foreign identity拒绝、digest/source/time/no-frame/NaN/Inf/缺手侧负例、deprecated-only slow worker不score／stage／version bump；现有公开事件说明旧字段被丢弃。
+- [物理接口数值检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/semantic-relaxation-20261125.o1hjbavm/physical/report.json)通过超旧caps但有限的startup／bridge、合法旧输出逐值相等、finite-input溢出／FK／SO(3)／hard hull／raw join拒绝，以及手soft外hard内、body PD原样、1ms×20／render与dtype-aware fall .30。删除幅值上限没有删除派生metrics的finite检查。
+- [真实CPU actor逐值对照](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/semantic-relaxation-20261125.o1hjbavm/physical/actor_entry_parity.json)分别完成startup与generic bridge各95组paired steps，共380次实际冻结actor调用：before/current参考数组、public raw／PD targets、私有三帧history差值均为0。反馈由参考构造，不是Isaac。旧hand_stage诊断不兼容的失败另存，随后只修改tmp fixture以适配当前协议；没有改回旧生产接口。
+- [应用整合命令结果](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/semantic-relaxation-20261125.o1hjbavm/integration/cpu_integration_commands.json)通过真实CPU Revo2/Dex3/Revo2 scope隔离、七任务actual-source/spawned fake compilation/真实actor，以及主动observe独立手/TCP/转向源/terminal wait；两机器人fake-feedback各403tick，model finish=true与geometry=false分报。七任务plugin仅factory替身，不是原生场景验证。
+- [CLI命令结果](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/semantic-relaxation-20261125.o1hjbavm/integration/cli_commands.json)记录help/status、七任务Dex3 inspect、项目compileall和diff-check均exit0。status仍仅presence检查。
+- [逐值配置与输入范围检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/semantic-relaxation-20261125.o1hjbavm/integration/scope_report.json)覆盖123项baseline，其中24项计划内变化、99项不变；八任务YAML除批准语义迁移完全相同，private scene/plugin/reference/physics/evaluation、body actor/learning/正式robot资产/recorder未改。不是全系统／全部上游文件的证明。
+
+### schema3 六项重跑：六项均已关闭，零任务成功
+
+[五项续跑结果](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/six-task-dex3-semantic-v3-continuation-20261125.lbCHkP1S/batch_result.json)已记录5 attempted、无未尝试项；合并DoubleDesk恰好6次。六项均有真实fresh compiler validated_action及成功worker final，task/digest匹配，不是前一批的编译错误。后五项分别在原生场景构造／reset失败：Warehouse/Sofa坐标字符串、Boxing冻结tuple、Football不支持的UsdFileCfg材质参数、Door CPU索引提交GPU状态接口。各native0／outer1、episode_manifests=[]、视频验证false，无EpisodeResult／capture，因此物理任务结果未评价／unknown；Door已经进入原生reset。123项共享冻结输入及各任务前后录像监测输入不变。新机位尚无后五项原生画面验证；旧批次不得再称五项未运行。以下首项与相机准备过程保留为历史记录。
+
+[首批结果](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/six-task-dex3-semantic-v3-20261125.l0wnh3zw/batch_result.json)记录目前1 attempted／1进入物理／0 success：DoubleDesk fresh真实编译已通过并完成15000控制ticks／300s，终止原因是现有episode tick limit，native0／outer1，model finish=false、独立geometry=false。监测输入前后不变。两路原片均15001帧、50Hz、PTS0..300s，编码／完整解码／逐PTS检查通过；公开过程渲染、进一步审计和Mac交付仍待完成。
+
+主代理实际检查首帧：第三人称几乎完全墙体遮挡，机器人RGB正常；终帧第三人称可见机器人上半身及两桌，但近桌遮挡下半身，机器人视角可见闭合右手而不能据此认定抓取成功。保留全部原片，不声称全程全身可见。发现首帧问题后仅写STOP_BATCH阻止下一项，没有取消当前DoubleDesk，也没有运行中修改共享输入。
+
+DoubleDesk自然结束且确认无活动原生／recorder进程后，应用了[第三人称相机修正](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/six-task-dex3-semantic-v3-continuation-20261125.lbCHkP1S/camera_fix_scope.json)：六项新任务采用对应官方donor的固定世界camera eye／OpenGL forward和16/36光学比例，避免原root/anchor中点与radius扩展把机位推入墙体；具体遮挡prim及唯一成因仍未证明。仅修改tmp spectator support，robot RGB-D／控制／物理／场景／独立评价不变，box旧构图和native metadata函数保持。应用版本逐字等于已复核草稿，实际task初始root／world-up look-at静态视锥检查通过；109项录像监测输入中只有该support改变（随后另做文档状态更新）。这些检查不证明原生无遮挡或全轨迹可见。
+
+[续跑入口](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/six-task-dex3-semantic-v3-continuation-20261125.lbCHkP1S/launch_remaining_five.py)仅运行尚未尝试的warehouse_navigation→boxing_bag→football_single→sit_sofa→open_door，维持总计恰好六次尝试，不重跑DoubleDesk／box、不加main／Revo2。stubbed bookkeeping五组检查通过，但不是仿真证据；启动后共享输入继续冻结。旧schema2七任务批次的完整公开过程与Mac交付已完成，见下节，不作为新schema3运行证据。
+
+## 累计偏置去限、主动观察与独立机器人选择（实现完成；七任务首轮已结束）
+
+用户已批准直接删除累计 `TcpReferenceBias` 幅值上限、让 observe 执行双手／TCP／可选身体参考，并通过 `--task-config` 与独立的 `--robot-config` 选择任务和整机。修改完成后安排七任务各一次串行 Dex3 全流程 debug，使用真实模型新鲜编译、各自场景和独立评价，完整记录双视角及公开模型过程。这覆盖后文历史保留 bias bound、observe 不下发命令、单一 selector 和离线阶段授权描述；历史失败证据原样保留。
+
+- 累计偏置实现保留 root-local 累积、成功吸收后才清除已转移 residual，以及失败原子性；显式 release 时长按实际位移和 .008m/tick 推导。独立 fast residual 限制／探索／初始化保持。[bias 离线报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/active-observe-robot-selection.g1l4tre1/bias/outcomes.json)通过每手累计 .24m（跨旧约 .207846m 上限）、旋转／溢出原子性与 1m 释放235tick、最大采样变化 .0079786271m 的检查。
+- `observe` 无参考时应用左右独立手命令和可选 TCP，保留当前身体执行；指定真实参考时共用连续切入路径。完整源与运行切段各自生成按命名 root／joint 计算的运动学摘要。[正式链离线报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/active-observe-robot-selection.g1l4tre1/observe/outcomes.json)使用真实官方源、spawned fake planner、真实冻结 CPU actor 和 fake simulator，共372控制tick：左 close／右 open 下发，左 TCP .04m 在80tick完成，observe 激活5.66–8.50s转向源，终点等待4tick后 fixture 模型finish，reset仅1次。30接受／29激活来自 fixture 多次选择observe；无模型错误／拒绝。fixture finish=true、独立geometry=false不是物理成功。
+- 两份整机 profile、正式 Dex3 composer、每手七关节 controller、loader／CLI／runtime 和共用场景选择已实现。Revo2使用既有physical-links资产及自碰撞false；Dex3使用官方ScaleTrack身体＋HumanoidArena Dex3供体及自碰撞true。七份任务源文件保持原样。七任务×两机器人构造替身、旧Dex3各手模式逐值比较和省略 profile 的 HEAD digest 对照已通过。[实际 CPU A/B/A 应用](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/active-observe-robot-selection.g1l4tre1/selection/cpu_scope_aba.json)分别构造 Revo2、Dex3、Revo2，learner scope 隔离并恢复原值、各 replay=0。直接 launcher 的可选 robot_config 同样经 canonical loader，未增加第二份解析器。
+- 录像入口已增加 robot selector 透传、实际配置来源、逐帧PTS核验和各任务非物理相机构图。[录像离线报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/active-observe-robot-selection.g1l4tre1/recording/outcomes.json)通过真实FFmpeg两路各7帧、0–.12s逐PTS及取消／迟到callback检查；七相机姿态数值有效并不证明原生画面无遮挡。
+
+历史首轮状态（2026-11-24）：[七任务批次报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/seven-task-dex3-20261124.yyqlaiuq/batch_status.md)记录首项box生产fresh编译失败，CLI child/outer均1，未启动Kit／物理／encoder、没有视频，输入前后不变。原错误只有ResponsesClientError，细因未知；随后一次同任务、同服务／模型、xhigh/auto的正式compiler诊断明确返回HTTP502，没有降档、换provider或自动retry。中间文本探针本身误用`.text`而记录AttributeError，保留为诊断缺陷，不作为API成功／失败证据。该历史批次的已尝试1/7、进入物理0/7、其余6项未启动，不被后述 retry 批次重写。
+
+最后一次扩展CPU回归为Revo2 403tick／7 terminal-wait tick、Dex3 402tick，两者无拒绝／模型错误；Dex3七目标每手及历史虚拟TCP精确相等已断言。此前372tick结果是较早fixture运行，异步到达时序导致重复运行tick不同，不是物理重复实验。最终112项既有baseline中91项不变，21项为本轮批准修改，用户任务／adapter和actor／learning保持；新增文件不计入旧baseline。
+
+**正式 Dex3 USD 已通过原生 CLI 生成并重开核验。** [组合报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/active-observe-robot-selection.g1l4tre1/native_composition/composition_report.json)确认43 revolute、46 rigid body、一个 articulation root；native exit0且实际报告存在，五项组合输入前后hash一致。TrackingLoop支持直接腕部TCP与Revo2的mount+TCP两种表示；[逐值对照](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/active-observe-robot-selection.g1l4tre1/selection/virtual_tcp_parity.json)确认新Dex3的虚拟偏移精确等于历史约定，并非新掌部标定。不以 CPU／替身／合成视频／静态USD结果代替物理成功。共享 P/I、冻结身体actor、1ms×20步进及用户已有 `z <= .30m` 跌倒阈值保持；后述 retry 批次已实际进入一项物理运行。
+
+### 七任务 Dex3 retry 批次（2026-11-25；已关闭，未成功）
+
+[retry 批次结果](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/seven-task-dex3-retry-20261125.2rAYo0Ia/batch_result.json)的 7/7 授权尝试均已关闭，主进程确认没有活动 simulator 或 recorder。批次 orchestrator 的 exit 0 仅表示它完成了调度，**不是任务成功**：7 attempted、1 进入物理、0 success。每个任务的运行前后输入 hash 均不变。
+
+- `box_transport` 是唯一进入物理的一项：10431 completed control ticks／208.62s，native 0／outer 1；模型在第二次 pickup attempt 后 abort，`model_declared_finish=false`、独立 `geometry_success=false`。接受／激活／拒绝为 15／13／0；15 个 runtime worker jobs 不是 API 调用计数。fast 计数 model/actor/replay/snapshot 为24/12/192/6，`adopted_actor_version=0`；slow revision 为0；2 attempts／1 retry，两个 attempt actor version 均为0。动作生命周期不证明实际闭手、抓取、接触或支撑；审计没有终端 bias-limit `ReferenceEditError`，但没有最终 bias 数值遥测。
+- 两路原始视频各10432帧，完整解码且逐50Hz PTS 为0..208.62s。实际抽检画面在180s及末帧均显示箱在地面、机器人空手；确切失抓／接触原因没有记录，不作因果结论。后续公开过程渲染及交付已完成：两个旁栏各10432帧，完整分页 replay 为189500帧／758页，723条源记录（399公开事件＋324 parent receipts）全覆盖；17份选中归档均complete、errors=[]、dropped=0。主代理实际查看双视角、终帧旁栏与离线 replay 样本。replay不是额外仿真，旁栏只是excerpt。含五视频的154 payload＋manifest 已交付 Mac Downloads/atlas_seven_task_dex3_retry_20261125_2rAYo0Ia，全部payload与manifest逐hash匹配；manifest SHA256为`cf92d32a6cd650a4a91f69be9b78d76560323a9802f1c5907852e9eab7c4b880`，返回的[Mac收据](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/seven-task-dex3-retry-20261125.2rAYo0Ia/mac_delivery_verification.json)已在host复核hash。原历史报告不改，新README区分schema2旧批次与schema3后续工作；没有重复渲染或重复交付更早两机器人包。
+- `double_desk`、`warehouse_navigation`、`boxing_bag`、`sit_sofa` 与 `open_door` 都在 fresh compilation 因 `invalid structured output: unknown outcome parameter group` 失败，未启动 Kit/物理/encoder、没有 capture manifest 或视频。`football_single` 同样未进入物理，记录为 `ResponsesClientError`，其底层原因未保留；这**不是** HTTP 502 的证据。没有在本批次进行 prompt/parser 修复、provider 替换或自动重试，分析／交付阶段尚未追加运行；这些状态记录不改变用户既有的全流程调试授权。
+
+详见 [box finalized audit](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/seven-task-dex3-retry-20261125.2rAYo0Ia/box_transport_analysis/finalized_audit.json) 与各任务 launch logs。该批次没有建立完整运输、物理成功率、接触原因或新服务健康结论。
+
+## 跌倒高度阈值调整（2026-11-24，七任务接入后）
+
+用户明确要求允许下蹲／弯腰接触地面物体，将共享 [IsaacArenaAdapter](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/adapters/isaac_arena/adapter.py#L219) 的跌倒条件由根部世界坐标 `z < 0.45m` 改为 **`z <= 0.30m`**，包含等号；适用于所有使用此 adapter 的任务。阈值以观测自身 dtype 表示，避免原生 float32 的 `0.30` 在与 Python float 比较时被误判为高于边界，不增加容差带或其它姿态判据。此前七任务接入阶段没有修改 fall classifier 的记录仍是历史事实，此次修改来自后续明确要求。
+
+[离线边界报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/fall-height-030.7uwny4fo/report.json)通过 float32／float64 共22个高度用例，分别经实际 reset 观测和 control_tick 观测检查，包括0.30、相邻可表示浮点数、0.30–0.45m区间及正常高度。物理／相机输入为CPU替身；完整二十子步及callback顺序、显式取消、部分子步故障传播均保持。此次97项代码／配置哈希对照仅 adapter 改变，项目 compileall 和 git diff --check 通过。导航／开门独立成功评价中的直立条件、ScaleBFM、学习、参考、资产和物理参数未改。
+
+**没有启动 Isaac 或模型服务；降低终止阈值不证明低姿态稳定、地面物体可达／抓取成功，也不证明所有倒地姿态均能由高度识别。** 历史物理结果不按新阈值追溯重写。
 
 ## 七类官方任务最小接入：代码／数据与离线验证（2026-11-24）
 
@@ -87,7 +242,9 @@ Door在episode reset后获取真实native状态，其门闩路径通过既有ten
 - Dex3双原片12790帧、Revo2双原片7332帧均已独立全decode/逐50Hz PTS核验；包含reset frame0到最后完成tick，没有补尾物理。相机计数无重复不等于每帧独立渲染证明。Dex3456项、Revo2457项封存的运行前后输入均经独立比较一致。
 - Dex3公开归档1022记录，194公开summary、2summary-unavailable；最后取消worker的status为incomplete/RuntimeError/dropped0，不能补造缺失回复。真实配置服务提供了公开摘要，但不据此推断内部计算预算或隐藏思维。Revo2有765条归档记录、161条公开summary、2条summary-unavailable，19个JSONL/18份status；现存status均complete/errors[]/dropped0，最后s17的4条事件缺status，整份归档须标缺失/不完整而不是complete。
 - Dex3第三人称公开旁栏版已完成全decode/逐PTS，主代理实际查看0/6160/12789帧，已送Mac并逐SHA核验，见[部分交付收据](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/dex3-public-process-20261124.LTOPSYUd/parent_visual_review/third_person_sidebar_delivery_receipt.json)。旁栏标excerpt，长source metadata可能占满页；不是全文回看，也不是隐藏推理。
-- **本段更新时**：Dex3机器人旁栏/完整分页回看、Revo2公开过程视频仍由现有后台作业处理，最终包/剩余Mac交付未完成；中间PNG或尚未封装的MP4不算成片。后续最终audit/receipt更新状态，不改写原始失败证据。没有在这两个结果之后再启动一组仿真或main组。
+- **最终后处理与交付已完成**：两机器人各自双原片、双公开旁栏和完整分页回看均已全解码／逐PTS核验，主代理查看了双视角、旁栏和回看样本。Dex3的1022条源记录对应561公开事件＋461 receipt，完整1316页；Revo2的765条对应424公开事件＋341 receipt，完整899页。旁栏是excerpt，分页回看是离线文本阅读辅助，不是额外仿真或隐藏推理。
+- Dex3完整包81个payload＋manifest已复制到Mac Downloads/atlas_dex3_public_process_complete_20261124_LTOPSYUd，逐文件hash全部相同；manifest SHA256 `b479ce38190f523e87d8dcd531663f4bd9a748c12e129ce766e653a668520389`。[Mac回传收据](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/dex3-public-process-audit-20261124.LTOPSYUd/mac_delivery_verification.json)本机hash也已验证。
+- Revo2完整包62个payload＋manifest已复制到Mac Downloads/atlas_revo2_public_process_20261124_VVc32CuV，逐文件hash全部相同；manifest SHA256 `5c3c4c0067e236d46350dbe756cd09efdb12b9e978fb872bdda7d6aa4f996220`。[Mac回传收据](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/revo2-empty-marker-repair.VVc32CuV/mac_delivery_verification.json)本机hash也已验证。两份公开归档仍按各自缺失原因标incomplete，没有补造回复。封存报告中的待修复／待交付是当时状态，不追溯重写；最新bias／observe修复及七任务工作见本文顶部。
 
 ## 任务包通用化与公开模型过程（2026-11-24；实现和离线验证）
 

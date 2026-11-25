@@ -41,14 +41,8 @@ def _box_semantics() -> tuple[dict, dict]:
                        "Complete support, release, retreat, and stability observation; do not substitute a reach or lift."],
         "predicates": {key: {"description": description, "entities": entities}
                        for key, (description, entities) in predicates.items()},
-        "outcomes": {
-            "grasp": {"required": ["box_follows_hands", "grip_present"], "min_frames": 2, "min_span_s": .02},
-            "support": {"required": ["box_near_support", "support_contact"], "min_frames": 2, "min_span_s": .02},
-            "done": {"required": ["hands_retreated", "box_on_support", "box_stable"], "min_frames": 2,
-                     "min_span_s": .02, "stable_s": .10, "stable_predicates": ["box_stable"]},
-        },
-        "revision_fields": ["entities", "completion_phrase", "predicate_params"],
-        "predicate_params": {},
+        "outcomes": {"grasp": {}, "support": {}, "done": {}},
+        "revision_fields": ["entities", "completion_phrase"],
     }
     execution = {
         "initial_stage": "OBSERVE", "initial_hand_stages": {"left": "open", "right": "open"},
@@ -70,7 +64,7 @@ def migrate_box_config(raw: Mapping) -> dict:
     result = dict(raw)
     result.pop("stages", None)
     result.pop("hand_stage", None)
-    result["schema_version"] = 2
+    result["schema_version"] = 3
     result["root_plugin"] = BOX_PLUGIN
     result["revision"] = 1
     result["legacy_box"] = True
@@ -94,30 +88,73 @@ def migrate_box_config(raw: Mapping) -> dict:
     return result
 
 
+def _migrate_semantics_v2(raw: Mapping) -> dict:
+    """Migrate only the retired v2 semantic fields into the v3 representation."""
+    result = dict(raw)
+    semantics = result.get("semantics")
+    if not isinstance(semantics, Mapping):
+        raise ValueError("task semantics must be a mapping")
+    normalized = dict(semantics)
+    outcomes = normalized.get("outcomes")
+    if not isinstance(outcomes, Mapping):
+        raise ValueError("task outcomes must be a mapping")
+    retired_outcome_keys = {"required", "min_frames", "min_span_s", "stable_s", "stable_predicates",
+                            "observation_requirement"}
+    migrated_outcomes = {}
+    for name, declaration in outcomes.items():
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("outcome IDs must be nonempty strings")
+        if not isinstance(declaration, Mapping):
+            raise ValueError("outcome declarations must be mappings")
+        unknown = set(declaration) - retired_outcome_keys
+        if unknown:
+            raise ValueError(f"unsupported outcome declaration fields: {sorted(unknown)}")
+        migrated_outcomes[name] = {}
+    normalized["outcomes"] = migrated_outcomes
+    normalized.pop("predicate_params", None)
+    fields = normalized.get("revision_fields", ())
+    if not isinstance(fields, (list, tuple)):
+        raise ValueError("revision_fields must be a list")
+    unknown_fields = set(fields) - {"entities", "completion_phrase", "predicate_params"}
+    if unknown_fields:
+        raise ValueError(f"unsupported revision fields: {sorted(unknown_fields)}")
+    normalized["revision_fields"] = [field for field in fields if field != "predicate_params"]
+    result["semantics"] = normalized
+    result["schema_version"] = 3
+    return result
+
+
 @dataclass(frozen=True)
 class TaskPackage:
     definition: TaskDefinition
     config_path: Path
     simulation_config: Mapping[str, Any]
     source_references: Mapping[str, Path]
-    reference_config: Path
+    reference_config: Path | None
     manifest: Path | None
+    robot_config_path: Path | None = None
 
     def inspect(self) -> dict:
-        paths = {"reference_config": self.reference_config}
+        paths = {}
+        if self.reference_config is not None:
+            paths["reference_config"] = self.reference_config
         if self.manifest is not None:
             paths["demo_manifest"] = self.manifest
         for name, stem in self.source_references.items():
             for suffix in (".npz", ".json"):
                 paths[f"source:{name}{suffix}"] = stem.with_suffix(suffix)
         simulation = self.simulation_config
+        if self.robot_config_path is not None:
+            paths["robot_profile"] = self.robot_config_path
         for key in ("usd", "body_config", "hand_config", "urdf"):
             if key in simulation["robot"]:
                 paths[f"robot_{key}"] = Path(simulation["robot"][key])
         for name, value in simulation.get("required_assets", {}).items():
             paths[f"asset:{name}"] = Path(value)
         return {"task": self.definition.public_context(), "config_path": str(self.config_path),
-                "plugin": simulation["root_plugin"], "compile_mode": "demo" if self.manifest else "reference_only",
+                "plugin": simulation["root_plugin"],
+                "compile_mode": "sparse_semantic" if self.definition.control_mode in {1, 2} else ("demo" if self.manifest else "reference_only"),
+                "reference_inputs": "unused for sparse control mode" if self.definition.control_mode in {1, 2} else "required",
                 "paths": {name: {"path": str(path), "exists": path.is_file()} for name, path in paths.items()},
                 "readiness": "presence/schema only; no plugin import, inference or physical validation"}
 
@@ -125,7 +162,9 @@ class TaskPackage:
 def load_task_package(path: str | Path, *, project_root: str | Path,
                       manifest: str | Path | None = None,
                       source_references: Mapping[str, str | Path] | None = None,
-                      reference_config: str | Path | None = None) -> TaskPackage:
+                      reference_config: str | Path | None = None,
+                      robot_config: str | Path | None = None,
+                      control_mode: int | None = None) -> TaskPackage:
     root = Path(project_root).resolve()
     config_path = _path(path, root)
     raw = yaml.safe_load(config_path.read_text(encoding="utf-8"))
@@ -133,12 +172,14 @@ def load_task_package(path: str | Path, *, project_root: str | Path,
         raise ValueError("task configuration must be a mapping")
     if raw.get("schema_version") == 1:
         raw = migrate_box_config(raw)
-    if raw.get("schema_version") != 2:
+    if raw.get("schema_version") == 2:
+        raw = _migrate_semantics_v2(raw)
+    elif raw.get("schema_version") != 3:
         raise ValueError("unsupported task schema version")
     allowed = {"schema_version", "id", "source_task_id", "dataset_alias", "instruction", "revision",
                "root_plugin", "legacy_box", "semantics", "execution", "capabilities", "inputs",
                "arena_asset_root", "required_assets", "robot", "physics", "scene", "randomization",
-               "camera", "internal_physical_success", "plugin_config"}
+               "camera", "internal_physical_success", "plugin_config", "control_mode"}
     if set(raw) - allowed:
         raise ValueError(f"unknown task fields: {sorted(set(raw) - allowed)}")
     plugin = raw.get("root_plugin")
@@ -146,6 +187,12 @@ def load_task_package(path: str | Path, *, project_root: str | Path,
         raise ValueError("root_plugin must be an explicit trusted module:function")
     if type(raw.get("revision")) is not int or raw["revision"] < 1:
         raise ValueError("task revision must be positive")
+    declared_mode = raw.get("control_mode", 7)
+    if type(declared_mode) is not int or declared_mode not in {1, 2, 7}:
+        raise ValueError("task control_mode must be one of integer 1, 2, or 7")
+    actual_mode = declared_mode if control_mode is None else control_mode
+    if type(actual_mode) is not int or actual_mode not in {1, 2, 7}:
+        raise ValueError("control_mode must be one of integer 1, 2, or 7")
     caps = raw.get("capabilities", {})
     if not isinstance(caps, Mapping) or set(caps) != {"body_dof", "tcp_sides", "hand_modes"}:
         raise ValueError("capabilities must declare body_dof, tcp_sides and hand_modes")
@@ -154,25 +201,56 @@ def load_task_package(path: str | Path, *, project_root: str | Path,
     inputs = raw.get("inputs", {})
     if not isinstance(inputs, Mapping) or set(inputs) - {"demo_manifest", "source_references", "reference_config"}:
         raise ValueError("unsupported task input binding")
-    resolved_sources = source_references if source_references is not None else inputs.get("source_references", {})
-    if not isinstance(resolved_sources, Mapping) or not resolved_sources:
-        raise ValueError("task requires explicit source references")
-    sources = {name: _path(value, root) for name, value in resolved_sources.items()}
-    if any(not isinstance(name, str) or not name.strip() for name in sources):
-        raise ValueError("source IDs must be nonempty")
-    demo = manifest if manifest is not None else inputs.get("demo_manifest")
-    demo = None if demo is None else _path(demo, root)
-    catalog = reference_config if reference_config is not None else inputs.get("reference_config")
-    if catalog is None:
-        raise ValueError("task requires an explicit initial reference catalog")
-    catalog = _path(catalog, root)
+    sparse = actual_mode in {1, 2}
+    if sparse:
+        # Sparse modes have no prerecorded body reference or catalog dependency.  An
+        # explicitly supplied demo remains optional authorized semantic media only.
+        if source_references is not None or reference_config is not None:
+            raise ValueError("sparse control modes do not accept source references or a reference catalog")
+        sources, catalog = {}, None
+        demo = None if manifest is None else _path(manifest, root)
+    else:
+        resolved_sources = source_references if source_references is not None else inputs.get("source_references", {})
+        if not isinstance(resolved_sources, Mapping) or not resolved_sources:
+            raise ValueError("task requires explicit source references")
+        sources = {name: _path(value, root) for name, value in resolved_sources.items()}
+        if any(not isinstance(name, str) or not name.strip() for name in sources):
+            raise ValueError("source IDs must be nonempty")
+        demo = manifest if manifest is not None else inputs.get("demo_manifest")
+        demo = None if demo is None else _path(demo, root)
+        catalog = reference_config if reference_config is not None else inputs.get("reference_config")
+        if catalog is None:
+            raise ValueError("task requires an explicit initial reference catalog")
+        catalog = _path(catalog, root)
     resolved = dict(raw)
+    resolved.pop("control_mode", None)
+    if actual_mode != 7:
+        resolved["control_mode"] = actual_mode
     resolved["inputs"] = {"demo_manifest": None if demo is None else str(demo),
                           "source_references": {key: str(value) for key, value in sources.items()},
-                          "reference_config": str(catalog)}
+                          "reference_config": None if catalog is None else str(catalog)}
     robot = dict(raw.get("robot", {}))
-    if set(robot) - {"body_config", "hand_config", "asset_source", "usd", "urdf", "initial_position_m",
-                     "initial_quaternion_wxyz"}:
+    robot_profile_path = None
+    # An explicit profile replaces only hardware selection. Task-owned placement stays
+    # with the task config, so one scene can select either compatible whole robot.
+    if robot_config is not None:
+        robot_profile_path = _path(robot_config, root)
+        profile = yaml.safe_load(robot_profile_path.read_text(encoding="utf-8"))
+        profile_required = {"schema_version", "robot_id", "body_config", "hand_config", "asset_source", "usd", "physical"}
+        if not isinstance(profile, Mapping) or not profile_required <= set(profile) or set(profile) - profile_required - {"urdf"}:
+            raise ValueError("robot profile must declare schema_version, robot_id, body_config, hand_config, asset_source, usd, physical")
+        if profile["schema_version"] != 1 or not isinstance(profile["robot_id"], str) or not profile["robot_id"].strip():
+            raise ValueError("robot profile requires schema_version 1 and a nonempty robot_id")
+        if not isinstance(profile["physical"], Mapping) or set(profile["physical"]) != {"self_collisions"} or type(profile["physical"]["self_collisions"]) is not bool:
+            raise ValueError("robot profile physical.self_collisions must be boolean")
+        profile_hardware = {key: profile[key] for key in ("body_config", "hand_config", "asset_source", "usd")}
+        if "urdf" in profile:
+            profile_hardware["urdf"] = profile["urdf"]
+        robot = {**{key: value for key, value in robot.items() if key in ("initial_position_m", "initial_quaternion_wxyz")},
+                 **profile_hardware, "robot_id": profile["robot_id"], "physical": dict(profile["physical"])}
+    allowed_robot = {"body_config", "hand_config", "asset_source", "usd", "urdf", "initial_position_m",
+                     "initial_quaternion_wxyz", "robot_id", "physical"}
+    if set(robot) - allowed_robot:
         raise ValueError("unsupported robot configuration field")
     if "initial_quaternion_wxyz" in robot:
         quaternion = robot["initial_quaternion_wxyz"]
@@ -185,7 +263,7 @@ def load_task_package(path: str | Path, *, project_root: str | Path,
         if not isinstance(robot.get(name), str) or not robot[name].strip():
             raise ValueError(f"robot requires an explicit {name} path")
         robot[name] = str(_path(robot[name], root))
-    if robot.get("asset_source") not in {"urdf", "scaletrack_revo2"}:
+    if robot.get("asset_source") not in {"urdf", "scaletrack_revo2", "scaletrack_dex3"}:
         raise ValueError("robot requires a supported explicit asset_source")
     if robot["asset_source"] == "urdf" and not robot.get("urdf"):
         raise ValueError("URDF asset source requires robot.urdf")
@@ -201,24 +279,51 @@ def load_task_package(path: str | Path, *, project_root: str | Path,
     for key in ("body_config", "hand_config"):
         config = Path(robot[key])
         controller_metadata[key] = hashlib.sha256(config.read_bytes()).hexdigest() if config.is_file() else None
-    canonical = json.dumps({"definition": resolved, "controllers": controller_metadata},
+    # The schema-v3 normalized definition and any explicit profile participate in the digest.
+    digest_payload = {"definition": resolved, "controllers": controller_metadata}
+    if robot_profile_path is not None:
+        digest_payload["robot_profile"] = yaml.safe_load(robot_profile_path.read_text(encoding="utf-8"))
+    canonical = json.dumps(digest_payload,
                            sort_keys=True, separators=(",", ":"), allow_nan=False)
     digest = hashlib.sha256(canonical.encode()).hexdigest()
     semantics = raw.get("semantics", {})
     if not isinstance(semantics, Mapping) or set(semantics) - {
-            "entities", "completion_phrase", "predicates", "outcomes", "predicate_params", "revision_fields", "objectives"}:
+            "entities", "completion_phrase", "predicates", "outcomes", "revision_fields", "objectives"}:
         raise ValueError("unsupported task semantics")
     spec = TaskSpec(raw["id"], digest, semantics["entities"], semantics["completion_phrase"],
-                    semantics["predicates"], semantics["outcomes"], semantics.get("predicate_params", {}),
+                    semantics["predicates"], semantics["outcomes"],
                     tuple(semantics.get("revision_fields", ())))
+    robot_context = {}
+    # Sparse mode prompts must expose the selected TCP convention even when the
+    # task uses its own robot selection rather than an explicit robot profile.
+    # Keep mode 7's historical public shape byte-for-byte unchanged.
+    if robot_profile_path is not None or sparse:
+        # Hand descriptions are derived by the selected controller factory and contain
+        # no paths or simulator-only scene configuration.
+        from atlas_harness.adapters.hands import public_hand_context, validate_hand_config
+        hand = yaml.safe_load(Path(robot["hand_config"]).read_text(encoding="utf-8"))
+        validate_hand_config(hand)
+        robot_context = {"asset_source": robot["asset_source"], "hands": public_hand_context(hand)}
+        if robot.get("robot_id") is not None:
+            robot_context["robot_id"] = robot["robot_id"]
+        if "physical" in robot:
+            robot_context["physical"] = public_copy(robot["physical"])
+        if robot_profile_path is not None and "robot_id" not in robot_context:
+            raise ValueError("explicit robot profile must provide robot_id")
+        if sparse:
+            robot_context["world_target_convention"] = {
+                "frame": "world_z_up", "position_unit": "m", "quaternion_order": "wxyz",
+                "target_names": ["left_tcp", "right_tcp"] + (["pelvis"] if actual_mode == 2 else []),
+                "tcp_semantics": "Configured virtual TCPs, not physically calibrated; not wrist origins or object poses.",
+            }
     definition = TaskDefinition(raw["id"], digest, raw["instruction"], spec, caps["hand_modes"],
                                 raw["execution"], tuple(semantics.get("objectives", ())),
-                                raw.get("legacy_box", False))
+                                raw.get("legacy_box", False), robot_context, actual_mode)
     if definition.legacy_box and definition.task_id != BOX_ID:
         raise ValueError("legacy box normalization requires the historical box identity")
     private = {key: value for key, value in resolved.items() if key not in {
         "semantics", "execution", "capabilities", "inputs", "legacy_box", "revision"}}
-    return TaskPackage(definition, config_path, freeze(private), freeze(sources), catalog, demo)
+    return TaskPackage(definition, config_path, freeze(private), freeze(sources), catalog, demo, robot_profile_path)
 
 
 def load_compiled_task(path: str | Path, *, context: Mapping, allow_legacy_box: bool = False):
@@ -265,6 +370,6 @@ def load_compiled_task(path: str | Path, *, context: Mapping, allow_legacy_box: 
         proposal = {"status": "proposal", "task_id": restored.task_id,
                     "definition_digest": restored.definition_digest, "instruction": raw["instruction"],
                     "segments": raw["segments"], "entities": restored.entities,
-                    "completion_phrase": restored.completion_phrase, "predicate_params": restored.predicate_params}
+                    "completion_phrase": restored.completion_phrase}
     compiled = compile_task(proposal, context)
     return replace(compiled, task_spec=replace(compiled.task_spec, version=spec["version"]))

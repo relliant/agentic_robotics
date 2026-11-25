@@ -6,7 +6,7 @@ from typing import Any, Iterable, Mapping
 
 
 
-_ALLOWED_PATCH_KEYS = frozenset({"entities", "completion_phrase", "predicate_params"})
+_ALLOWED_PATCH_KEYS = frozenset({"entities", "completion_phrase"})
 
 
 @dataclass(frozen=True)
@@ -14,7 +14,6 @@ class SpecPatch:
     base_version: int
     entities: Mapping[str, str] | None = None
     completion_phrase: str | None = None
-    predicate_params: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -45,8 +44,6 @@ class SlowRevision:
         if "entities" in updates and (not isinstance(updates["entities"], Mapping)
                                         or set(updates["entities"]) != set(getattr(incumbent, "entities", {}))):
             return RevisionDecision(False, "patch changes declared entity IDs")
-        if not self.patch_parameters_allowed(getattr(incumbent, "predicate_params", {}), patch.predicate_params):
-            return RevisionDecision(False, "predicate patch changes structure or protected requirements")
         try:
             candidate = replace(incumbent, **updates, version=version + 1)
         except (TypeError, ValueError) as exc:
@@ -70,20 +67,6 @@ class SlowRevision:
     def activate_at_boundary(self) -> Any | None:
         pending, self._pending = self._pending, None
         return pending
-
-    @staticmethod
-    def patch_parameters_allowed(incumbent: Mapping[str, Any], proposed: Mapping[str, Any] | None) -> bool:
-        if proposed is None:
-            return True
-        if not isinstance(proposed, Mapping) or set(proposed) != set(incumbent):
-            return False
-        for section, values in proposed.items():
-            old_values = incumbent.get(section)
-            if not isinstance(values, Mapping) or not isinstance(old_values, Mapping) or set(values) != set(old_values):
-                return False
-            if "required" in values and values["required"] != old_values["required"]:
-                return False
-        return True
 
     @staticmethod
     def _paired_rows(evidence: tuple[Any, ...], old_version: int, new_version: int) -> tuple[tuple[Mapping[str, int], ...], tuple[Mapping[str, int], ...]] | None:

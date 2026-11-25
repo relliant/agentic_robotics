@@ -9,7 +9,7 @@ import math
 from pathlib import Path
 from typing import Any, Mapping
 
-from ..shared_robot import validate_robot_config
+from ..shared_robot import hand_actuator_config, resolved_initial_hand_targets, validate_robot_config
 
 
 def required_scene_assets(task: Mapping[str, Any], names: tuple[str, ...] | list[str]) -> dict[str, Path]:
@@ -63,23 +63,15 @@ def _robot_cfg(task: Mapping[str, Any], robot: Mapping[str, Any]):
     from isaaclab.sim.spawners.from_files.from_files_cfg import UsdFileCfg
 
     validate_robot_config(robot)
-    if robot.get("asset_source") != "scaletrack_revo2":
-        raise ValueError("new Arena task plugins require the repaired scaletrack_revo2 physical-links asset")
+    if robot.get("asset_source") not in {"scaletrack_revo2", "scaletrack_dex3"}:
+        raise ValueError("new Arena task plugins require a configured ScaleTrack hand-composed asset")
     robot_usd = Path(str(robot["usd_path"])).resolve()
     if not robot_usd.is_file():
         raise FileNotFoundError(f"G1+Revo2 USD is missing: {robot_usd}")
     body, hand = robot["body"], robot["hand"]
+    hand_actuator = hand_actuator_config(hand)
     default_joint_pos = dict(body["default_joint_pos"])
-    open_pose = hand["sim_only_poses"]["open"]
-    for side in ("left", "right"):
-        independent: dict[str, float] = {}
-        side_cfg = hand["hands"][side]
-        for channel, name in side_cfg["independent_joint_by_channel"].items():
-            lo, hi = side_cfg["joint_limits_rad"][name]
-            independent[name] = float(lo) + float(open_pose[channel]) * (float(hi) - float(lo))
-            default_joint_pos[name] = independent[name]
-        for child_suffix, relation in hand["mimic"].items():
-            default_joint_pos[f"{side}_{child_suffix}"] = independent[f"{side}_{relation['parent']}"] * float(relation["multiplier"]) + float(relation["offset"])
+    default_joint_pos.update(resolved_initial_hand_targets(hand))
     initial = task["robot"]
     raw_quaternion = initial.get("initial_quaternion_wxyz", (1.0, 0.0, 0.0, 0.0))
     if (not isinstance(raw_quaternion, (list, tuple)) or len(raw_quaternion) != 4
@@ -96,12 +88,12 @@ def _robot_cfg(task: Mapping[str, Any], robot: Mapping[str, Any]):
         spawn=UsdFileCfg(
             usd_path=str(robot_usd), activate_contact_sensors=True,
             rigid_props=sim_utils.RigidBodyPropertiesCfg(disable_gravity=False, retain_accelerations=False, linear_damping=0.0, angular_damping=0.0, max_linear_velocity=1000.0, max_angular_velocity=1000.0, max_depenetration_velocity=1.0),
-            articulation_props=sim_utils.ArticulationRootPropertiesCfg(enabled_self_collisions=False, solver_position_iteration_count=8, solver_velocity_iteration_count=4),
+            articulation_props=sim_utils.ArticulationRootPropertiesCfg(enabled_self_collisions=bool(robot.get("physical", {}).get("self_collisions", False)), solver_position_iteration_count=8, solver_velocity_iteration_count=4),
         ),
         init_state=ArticulationCfg.InitialStateCfg(pos=tuple(initial["initial_position_m"]), rot=quaternion, joint_pos=default_joint_pos),
         actuators={
             "body": ImplicitActuatorCfg(joint_names_expr=list(body["joint_names"]), stiffness=body["stiffness"], damping=body["damping"], armature=body["armature"], effort_limit_sim=body["effort_limit"], velocity_limit_sim=body["velocity_limit"]),
-            "hands": ImplicitActuatorCfg(joint_names_expr=[".*_(thumb|index|middle|ring|pinky)_(metacarpal|proximal)_joint"], stiffness=float(hand["actuator"]["stiffness"]), damping=float(hand["actuator"]["damping"])),
+            "hands": ImplicitActuatorCfg(**hand_actuator),
         },
     )
 

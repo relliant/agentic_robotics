@@ -1,4 +1,4 @@
-schema_version: 2
+schema_version: 3
 id: Atlas-Move-Football-Single-G129-Revo2-v0
 source_task_id: Isaac-Move-Football-Single-G129-Dex3-Wholebody
 revision: 1
@@ -38,9 +38,8 @@ semantics:
   completion_phrase: The football has crossed the goal line through the goal mouth.
   objectives: [Kick the football through the single goal and observe the result.]
   predicates: {football_at_goal: {description: The football is at the goal, entities: [football, goal]}}
-  outcomes: {done: {required: [football_at_goal], min_frames: 2, min_span_s: 0.02}}
-  predicate_params: {}
-  revision_fields: [entities, completion_phrase, predicate_params]
+  outcomes: {done: {}}
+  revision_fields: [entities, completion_phrase]
 execution: {initial_stage: OBSERVE, initial_hand_stages: {left: open, right: open}, default_attempt_kind: tracking, completion_outcome: done, profiles: {tracking: {adaptation: false}}}
 capabilities: {body_dof: 29, tcp_sides: [left, right], hand_modes: {left: [open], right: [open]}}
 inputs:

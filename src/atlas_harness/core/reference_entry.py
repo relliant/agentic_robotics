@@ -14,12 +14,6 @@ from .reference_manager import REFERENCE_HZ, ReferenceFrame, ReferenceMotion
 @dataclass(frozen=True)
 class StartupEntryConfig:
     duration_s: float = 2.0
-    max_joint_speed_rad_s: float = 2.0
-    max_joint_acceleration_rad_s2: float = 8.0
-    max_body_speed_m_s: float = 0.5
-    max_body_acceleration_m_s2: float = 2.0
-    max_body_angular_speed_rad_s: float = 3.0
-    max_foot_excursion_m: float = 0.15
     fk_position_tolerance_m: float = 1e-4
     fk_orientation_tolerance_rad: float = 1e-3
 
@@ -94,6 +88,11 @@ def _max_norm(values: np.ndarray) -> float:
     return float(np.max(np.linalg.norm(values, axis=-1)))
 
 
+def _require_finite_metrics(metrics: dict[str, float], context: str) -> None:
+    if not all(np.isfinite(value) for value in metrics.values()):
+        raise ValueError(f"{context} metrics must be finite")
+
+
 def build_startup_entry(
     start: ReferenceFrame,
     target: ReferenceMotion,
@@ -123,12 +122,6 @@ def build_startup_entry(
             or (_startup_only and not support_names)
             or any(name not in target.body_names for name in support_names)):
         raise ValueError("target must name its root_body and valid support_bodies")
-    if not isinstance(limits, dict) or "max_velocity_jump" not in limits:
-        raise ValueError("target must declare transition_limits.max_velocity_jump")
-    velocity_jump = limits["max_velocity_jump"]
-    if (isinstance(velocity_jump, bool) or not isinstance(velocity_jump, (int, float))
-            or not np.isfinite(velocity_jump) or velocity_jump < 0.0):
-        raise ValueError("max_velocity_jump must be finite and nonnegative")
 
     joints, bodies = len(target.joint_names), len(target.body_names)
     q0 = _array(start.joint_pos, (joints,), "start.joint_pos")
@@ -187,12 +180,7 @@ def build_startup_entry(
             body_pos[:, target.body_index(n)] - bp0[target.body_index(n)], axis=-1))
             for n in support_names)) if support_names else 0.0),
     }
-    for name, observed in metrics.items():
-        if not _startup_only and name == "max_foot_excursion_m":
-            continue
-        if observed > getattr(config, name) + 1e-10:
-            raise ValueError(f"reference entry {name}={observed:.9g} exceeds configured bound")
-
+    _require_finite_metrics(metrics, "startup reference entry")
     dt = 1.0 / REFERENCE_HZ
     initial_joint_fd = (joint_pos[1] - joint_pos[0]) / dt
     final_joint_fd = (joint_pos[-1] - joint_pos[-2]) / dt
@@ -205,10 +193,10 @@ def build_startup_entry(
     final_jump = max(float(np.max(np.abs(final_joint_fd - qd1))),
                      _max_norm(final_body_fd - target.body_lin_vel[0]),
                      _max_norm(final_ang_fd - target.body_ang_vel[0]))
-    if max(initial_jump, final_jump) > velocity_jump + 1e-10:
-        raise ValueError("startup finite-difference endpoint derivative mismatch exceeds "
-                         "target max_velocity_jump")
-
+    _require_finite_metrics({
+        "initial_finite_difference_velocity_jump": initial_jump,
+        "final_finite_difference_velocity_jump": final_jump,
+    }, "startup reference entry endpoint diagnostics")
     metadata = {
         "derived": "quintic_startup_entry",
         "source_state": {"motion_id": start.motion_id, "frame_index": int(start.frame_index)},
@@ -218,12 +206,16 @@ def build_startup_entry(
         "carrying": False,
         "root_body": root_name,
         "support_bodies": list(support_names),
-        "transition_limits": dict(limits),
+        "transition_limits": dict(limits) if isinstance(limits, dict) else None,
         "startup_contact": "unknown",
         "dynamics_validated": False,
         "contact_validated": False,
         "interpolation_hz": REFERENCE_HZ,
-        "configured_bounds": {item.name: float(getattr(config, item.name)) for item in fields(config)},
+        "configured_bounds": {
+            "duration_s": float(config.duration_s),
+            "fk_position_tolerance_m": float(config.fk_position_tolerance_m),
+            "fk_orientation_tolerance_rad": float(config.fk_orientation_tolerance_rad),
+        },
         "observed_bounds": metrics,
         "initial_finite_difference_velocity_jump": initial_jump,
         "final_finite_difference_velocity_jump": final_jump,
@@ -338,9 +330,7 @@ def build_reference_entry(
             middle_linear, timestamps[1:-1], axis=0, edge_order=2)),
         "max_body_angular_speed_rad_s": _max_norm(middle_angular),
     }
-    for name, value in middle_metrics.items():
-        if value > getattr(config, name) + 1e-10:
-            raise ValueError(f"generated reference-entry middle {name}={value:.9g} exceeds configured bound")
+    _require_finite_metrics(middle_metrics, "reference entry middle")
     # Endpoint joint/root chords exactly preserve one tick of the given tangent.
     joint_chord_error = max(float(np.max(np.abs((joint_pos[1] - q0) / dt - v0))),
                             float(np.max(np.abs((q1 - joint_pos[-2]) / dt - v1))))
@@ -351,6 +341,11 @@ def build_reference_entry(
         _max_norm(angular_velocity(root_quat[-2:], timestamps[-2:])[-1] - rw1))
     if max(joint_chord_error, root_chord_error, root_angular_error) > 1e-6:
         raise ValueError("generated reference-entry endpoint tangent mismatch")
+    _require_finite_metrics({
+        "endpoint_joint_chord_error": joint_chord_error,
+        "endpoint_root_chord_error": root_chord_error,
+        "endpoint_root_angular_chord_error": root_angular_error,
+    }, "reference entry endpoint diagnostics")
     metadata = {
         "derived": "local_tangent_quintic_reference_entry",
         "source_state": {"motion_id": start.motion_id, "frame_index": int(start.frame_index)},

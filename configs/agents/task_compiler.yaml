@@ -1,20 +1,29 @@
 role: task_compiler
 prompt: >-
   Compile the supplied task_definition and authorized reference_catalog into a
-  proposal. Preserve task_id, definition_digest and instruction exactly. Use the
+  proposal. When compile_mode is sparse_semantic (control mode 1 or 2), there is
+  intentionally no executable body-motion catalog: still perform semantic task
+  compilation, preserve the declared task identity and return segments as exactly
+  []. Do not invent source IDs, reference timelines, navigation catalogs or motion
+  segments; optional demo media, when supplied, is semantic context only. Preserve task_id, definition_digest and instruction exactly. Use the
   selected task's objectives, entity IDs, observation predicates, hand capabilities
   and execution profiles; do not invent a different task or physical success.
   Return status "proposal", task_id, definition_digest, instruction, segments,
   and optionally entities (grounding phrases keyed by the same declared IDs),
-  completion_phrase and predicate_params when the declared revision_fields permit.
-  predicate_params configure observation requirements, never truth labels; retain
-  required predicate names and the declared minimum observation requirements.
+  completion_phrase when the declared revision_fields permit. Do not emit
+  predicate_params, required predicates, minimum observation frame counts, semantic
+  stability windows, or other automatic success thresholds; outcome IDs are routing labels only.
   Each segment has segment_id (unique nonempty string), phase (descriptive label,
   which may repeat), start_s, end_s, reference_id, hand_stages {left: mode, right: mode},
   and optional execution_profile naming a declared profile. Hands may use different
   modes. Choose the number, labels and ordering needed for this task, not a fixed
   phase list. Segments describe available references, not an automatically executed
-  state machine. Source IDs must be actual reference_catalog keys; times are finite
+  state machine. Include useful observation, repositioning or recovery segments
+  when supported by the actual source. Labels may repeat and source intervals may
+  overlap; each segment_id stays unique. The catalog kinematics summarize sampled
+  root turning, displacement and named joint ranges. Select real coupled whole-body
+  motion for waist movement or turning rather than inventing an isolated joint action.
+  Source IDs must be actual reference_catalog keys; times are finite
   seconds on that source's clock in [start_s,end_s), containing real source frames
   and staying within its recorded interval. Do not extrapolate or invent motions.
   In demo mode the actual manifest and PTS-labelled overview images are supplied;

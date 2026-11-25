@@ -1,6 +1,6 @@
 # AUTHORING TEMPLATE ONLY: missing real source/catalog/scene/plugin; not executable.
 # Copy this file and fill every REPLACE placeholder. Do not present it as a physical task.
-schema_version: 2
+schema_version: 3
 id: REPLACE_WITH_UNIQUE_TASK_ID
 revision: 1
 instruction: Orient the marked object using the left hand while keeping the right hand open.
@@ -28,12 +28,8 @@ semantics:
       description: The left hand has released the identified object.
       entities: [target]
   outcomes:
-    done:
-      required: [requested_orientation, released]
-      min_frames: 2
-      min_span_s: 0.02
-  predicate_params: {}
-  revision_fields: [entities, completion_phrase, predicate_params]
+    done: {}
+  revision_fields: [entities, completion_phrase]
 
 execution:
   initial_stage: OBSERVE_TARGET

@@ -2,6 +2,27 @@
 
 This project independently implements the [approved reproduction plan](/home/sia_luo/Project/agentic_robotics/ATLAS_REPRODUCTION_PLAN.md), not the official ATLAS harness. Shared infrastructure now accepts explicit task packages through `--task-config`; the default task remains original Arena warehouse box transport with G1 body29 and articulated Revo2 hands. Task switching does not imply arbitrary robot support or successful physical execution.
 
+## Fixed ScaleBFM conditioning modes (2026-11-25)
+
+`--control-mode {1,2,7}` is independent of task and robot selection. CLI selection overrides optional task `control_mode`; omission defaults to **7**. One application uses one frozen actor and one fixed mode; close/recompose to change modes, with separate task digests and learner/replay/snapshot scopes. Existing mode-7 identity and reference execution remain compatible.
+
+| Mode | Model command | Body reference requirement |
+|---|---|---|
+| 1 | Left/right TCP world positions and optional wxyz orientations | None; starts from measured TCP poses |
+| 2 | Both TCPs plus optional pelvis world pose | None; starts from measured TCP/pelvis poses |
+| 7 (default) | Existing reference selection and local TCP edits | Actual source motions/catalog and startup entry |
+
+Modes 1/2 still run the model TaskCompiler, returning semantic compilation with `segments: []`. They do not load a full-body motion, use a hidden mode-7 warmup, or route through cuRobo IK. Continuous 50Hz target interpolation and holding are commands, **not measured arrival or task success**. The original independent hands, fast residual adaptation, slow revision and world-preserving retries remain. All target poses use configured **virtual, uncalibrated TCPs**; no physics/asset/gain tuning is included.
+
+Offline inspection (no API or simulator):
+
+```bash
+.venv/bin/atlas task inspect --task-config configs/tasks/box_transport.yaml \
+  --robot-config configs/robots/scaletrack_g1_dex3.yaml --control-mode 1
+```
+
+The same selector is accepted by `task compile`, `demo compile` and `run`; those commands still make real model requests and/or start Isaac when explicitly invoked. This feature's checks use the real CPU checkpoint with fake model/physics feedback only, not new native runs. See [sparse action format and semantics](/home/sia_luo/Project/agentic_robotics/docs/task_authoring.md#L64) and [validation status](/home/sia_luo/Project/agentic_robotics/docs/implementation_status.md).
+
 ## Task selection and public model-process replay
 
 - [Task-authoring guide](/home/sia_luo/Project/agentic_robotics/docs/task_authoring.md): choose a prepared package or copy the [non-executable template](/home/sia_luo/Project/agentic_robotics/configs/tasks/template.yaml), supply real sources/assets and a trusted scene/evaluator plugin. Public compiler/dispatcher/workers require no task-specific branches. Reference-only compilation is model-driven too.
@@ -184,8 +205,10 @@ export OMNI_KIT_ACCEPT_EULA=Y
 .venv/bin/atlas run \
   data/demos/humanoidarena/arena_box_twist2_1776605980780576.json \
   --reference arena_twist2_1776605980780576_measured=data/reference_motions/arena_twist2_1776605980780576_measured \
-  --episodes 10 --seed 17 --max-ticks 15000
+  --episodes 10 --seed 17
 ```
+
+**Episodes have no tick or elapsed-time limit (2026-11-25).** `--max-ticks` and the runtime API's `max_ticks` argument have been removed; old invocations fail explicitly. Each episode continues until model finish/abort, explicit cancellation, fall or a real execution/worker fault. Finite-reference exhaustion continues closed-loop terminal waiting, not episode termination. The 50Hz pacing, user-selected episode count, bounded memory and cleanup remain.
 
 `run` invokes the model compiler itself; running `demo compile` first is optional. Use `--debug-only` for exactly one isolated debug episode, then `--no-debug --episodes 10` for a fresh main group. With neither flag, the default remains debug plus ten main episodes. These are implemented entry points, not commands that have completed the experiment. Model semantic success is reported separately from the simulator-internal Arena box-on-shelf geometry result; the latter does not prove release, retreat or stable completion.
 

@@ -210,7 +210,8 @@ def _task_package(a: argparse.Namespace):
         sources[motion_id] = stem
     return load_task_package(a.task_config, project_root=PROJECT_ROOT,
                              manifest=a.manifest, source_references=sources or None,
-                             reference_config=a.reference_config)
+                             reference_config=a.reference_config, robot_config=a.robot_config,
+                             control_mode=a.control_mode)
 
 
 def _task_inspect(a: argparse.Namespace) -> None:
@@ -227,7 +228,8 @@ def _compile_demo(a: argparse.Namespace):
         package.manifest, package.source_references, definition=package.definition,
         client_factory=create_model_client, client_options={"config": config},
         media_scopes=tuple(config.get("media_scope", ())), project_root=PROJECT_ROOT,
-        model_trace_output=a.model_trace_output,
+        model_trace_output=a.model_trace_output, robot_config=a.robot_config,
+        control_mode=a.control_mode,
     )
     if result.status != "complete":
         raise RuntimeError(f"task compilation did not complete: {result.status}: {result.reason}")
@@ -246,8 +248,8 @@ def _experiment(a: argparse.Namespace) -> None:
     from atlas_harness.app.runtime import run_isaac_experiment
     from atlas_harness.app.vlm_provider import create_model_client
 
-    if min(a.episodes, a.max_ticks) < 1:
-        raise ValueError("episodes and max-ticks must be positive")
+    if a.episodes < 1:
+        raise ValueError("episodes must be positive")
     compiled, config, package = _compile_demo(a)
     panel_factory = None
     if not a.headless:
@@ -259,11 +261,11 @@ def _experiment(a: argparse.Namespace) -> None:
         compiled, client_factory=create_model_client, client_options={"config": config},
         media_scopes=tuple(config.get("media_scope", ())), project_root=PROJECT_ROOT,
         reference_config=package.reference_config, reference_sources=package.source_references,
-        task_config=a.task_config, task_package=package,
+        task_config=a.task_config, robot_profile_config=a.robot_config, task_package=package,
         demo_manifest=package.manifest, sam3_config=a.sam3_config,
         model_trace_output=a.model_trace_output,
         episodes=a.episodes, debug=not a.no_debug, debug_only=a.debug_only,
-        seed=a.seed, max_ticks=a.max_ticks,
+        seed=a.seed,
         device=a.device, learner_device=a.learner_device,
         headless=a.headless, panel_factory=panel_factory,
     )
@@ -278,6 +280,10 @@ def _experiment(a: argparse.Namespace) -> None:
 def _task_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("manifest", type=Path, nargs="?", help="explicit authorized demo override; otherwise task input")
     parser.add_argument("--task-config", type=Path, default=PROJECT_ROOT / "configs/tasks/box_transport.yaml")
+    parser.add_argument("--robot-config", type=Path,
+                        help="optional whole-robot profile; replaces only the task's hardware selection")
+    parser.add_argument("--control-mode", type=int, choices=(1, 2, 7),
+                        help="fixed ScaleBFM control mode; defaults to the task declaration or historical mode 7")
     parser.add_argument("--reference", action="append", metavar="ID=PATH",
                         help="explicit source binding override; repeated entries replace the package source map")
     parser.add_argument("--reference-config", type=Path, help="explicit initial reference catalog override")
@@ -340,6 +346,27 @@ def _robot_convert(a: argparse.Namespace) -> None:
         launcher.app.close()
 
 
+def _robot_compose_scaletrack_dex3(a: argparse.Namespace) -> None:
+    # USD/Isaac imports in the composer remain strictly after AppLauncher.
+    from isaaclab.app import AppLauncher
+
+    launcher = AppLauncher({"headless": a.headless})
+    try:
+        from atlas_harness.adapters.isaac_arena.dex3_asset import (
+            compose_scaletrack_dex3_after_app_launch,
+        )
+        try:
+            output, inspection = compose_scaletrack_dex3_after_app_launch(
+                a.official_usd, a.donor_usd, a.output,
+            )
+        except Exception as exc:
+            print(f"atlas: ScaleTrack+Dex3 composition failed: {exc}", file=sys.stderr, flush=True)
+            raise
+        print(json.dumps({"output": str(output), "inspection": inspection}, indent=2), flush=True)
+    finally:
+        launcher.app.close()
+
+
 def _robot_compose_scaletrack_revo2(a: argparse.Namespace) -> None:
     # USD/Isaac imports in the composer remain strictly after AppLauncher.
     from isaaclab.app import AppLauncher
@@ -388,7 +415,6 @@ def build_parser() -> argparse.ArgumentParser:
     experiment.add_argument("--sam3-config", type=Path, default=PROJECT_ROOT / "configs/services/sam3.yaml")
     experiment.add_argument("--episodes", type=int, default=10)
     experiment.add_argument("--seed", type=int, default=17)
-    experiment.add_argument("--max-ticks", type=int, default=15000)
     debug_mode = experiment.add_mutually_exclusive_group()
     debug_mode.add_argument("--debug-only", action="store_true",
                             help="run exactly the isolated debug episode and no main learner episodes")
@@ -482,6 +508,25 @@ def build_parser() -> argparse.ArgumentParser:
     )
     compose.add_argument("--headless", action="store_true")
     compose.set_defaults(func=_robot_compose_scaletrack_revo2)
+    dex3_compose = robot.add_parser(
+        "compose-scaletrack-dex3",
+        help="compose the official ScaleTrack G1 body with the seven-joint Dex3 donor",
+    )
+    dex3_compose.add_argument(
+        "--official-usd", type=Path,
+        default=PROJECT_ROOT / "third_party/ScaleBFM/ScaleTrack/source/scaletrack/scaletrack/assets/robots/g1_29dof/g1_29dof.usda",
+    )
+    dex3_compose.add_argument(
+        "--donor-usd", type=Path,
+        default=PROJECT_ROOT / "third_party/HumanoidArena/isaaclab_twist2_g1/assets/robots/g1-29dof_wholebody_dex3/g1_29dof_with_dex3_rev_1_0.usd",
+    )
+    dex3_compose.add_argument(
+        "--output", type=Path,
+        default=PROJECT_ROOT / "assets/robots/scaletrack_g1_dex3/scaletrack_g1_29dof_dex3.usda",
+        help="new output USD; existing targets are refused",
+    )
+    dex3_compose.add_argument("--headless", action="store_true")
+    dex3_compose.set_defaults(func=_robot_compose_scaletrack_dex3)
     return p
 
 

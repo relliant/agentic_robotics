@@ -1,4 +1,4 @@
-schema_version: 2
+schema_version: 3
 id: Atlas-Move-PickPlace-DoubleDesk-G129-Revo2-v0
 source_task_id: Isaac-Move-PickPlace-DoubleDesk-G129-Dex3-Wholedoby
 revision: 1
@@ -35,9 +35,8 @@ semantics:
   completion_phrase: The hammer is inside the basket after release and retreat.
   objectives: [Move the hammer into the basket and verify placement from observations.]
   predicates: {hammer_grasped: {description: The hammer follows the hands, entities: [hammer]}, hammer_in_basket: {description: The hammer is inside the basket, entities: [hammer, basket]}, hands_retreated: {description: The hands have retreated, entities: [hammer]}}
-  outcomes: {done: {required: [hammer_in_basket, hands_retreated], min_frames: 2, min_span_s: 0.02}}
-  predicate_params: {}
-  revision_fields: [entities, completion_phrase, predicate_params]
+  outcomes: {done: {}}
+  revision_fields: [entities, completion_phrase]
 execution: {initial_stage: OBSERVE, initial_hand_stages: {left: open, right: open}, default_attempt_kind: pickup, learning_attempt_kinds: [pickup], attempt_outcomes: {pickup: done}, completion_outcome: done, profiles: {tracking: {adaptation: false}, reach: {adaptation: true}}, phase_profiles: {reach: reach}}
 capabilities: {body_dof: 29, tcp_sides: [left, right], hand_modes: {left: [open, preshape, close, release], right: [open, preshape, close, release]}}
 inputs:

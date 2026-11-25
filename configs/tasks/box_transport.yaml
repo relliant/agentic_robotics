@@ -1,5 +1,5 @@
 # Task semantics are public; scene/evaluator configuration stays simulator-private.
-schema_version: 2
+schema_version: 3
 id: Atlas-Move-PickPlace-Box-G129-Revo2-v0
 source_task_id: Isaac-Move-PickPlace-Box-G129-Dex3-Wholedoby
 dataset_alias: HOI_pp_box
@@ -155,33 +155,12 @@ semantics:
       entities:
       - box
   outcomes:
-    grasp:
-      required:
-      - box_follows_hands
-      - grip_present
-      min_frames: 2
-      min_span_s: 0.02
-    support:
-      required:
-      - box_near_support
-      - support_contact
-      min_frames: 2
-      min_span_s: 0.02
-    done:
-      required:
-      - hands_retreated
-      - box_on_support
-      - box_stable
-      min_frames: 2
-      min_span_s: 0.02
-      stable_s: 0.1
-      stable_predicates:
-      - box_stable
+    grasp: {}
+    support: {}
+    done: {}
   revision_fields:
   - entities
   - completion_phrase
-  - predicate_params
-  predicate_params: {}
 execution:
   initial_stage: OBSERVE
   initial_hand_stages:

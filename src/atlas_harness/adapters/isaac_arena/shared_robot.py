@@ -7,6 +7,31 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from ..hands import initial_hand_targets, validate_hand_config
+
+
+def resolved_initial_hand_targets(hand: Mapping[str, Any]) -> dict[str, float]:
+    """Resolve named open targets without importing Isaac or assuming a hand type."""
+    return initial_hand_targets(hand)
+
+
+def hand_actuator_config(hand: Mapping[str, Any]) -> dict[str, object]:
+    """Return the explicit actuator fields consumed by Isaac scene construction."""
+    validate_hand_config(hand)
+    actuator = hand["actuator"]
+    result: dict[str, object] = {
+        "joint_names_expr": list(actuator["joint_name_patterns"]),
+        "stiffness": float(actuator["stiffness"]),
+        "damping": float(actuator["damping"]),
+    }
+    if hand.get("controller") == "dex3":
+        result.update(
+            armature=float(actuator["armature"]),
+            effort_limit_sim=float(actuator["effort_limit"]),
+            velocity_limit_sim=float(actuator["velocity_limit"]),
+        )
+    return result
+
 
 def validate_robot_config(robot: Mapping[str, Any]) -> None:
     """Validate tracker/hand configuration name contracts without importing Isaac."""
@@ -27,8 +52,4 @@ def validate_robot_config(robot: Mapping[str, Any]) -> None:
                 f"g1 body {field} names differ from joint_names: "
                 f"missing={sorted(expected - actual)}, extra={sorted(actual - expected)}"
             )
-    for side in ("left", "right"):
-        independent = hand["hands"][side]["independent_joint_by_channel"]
-        limits = hand["hands"][side]["joint_limits_rad"]
-        if len(independent) != 6 or set(independent.values()) != set(limits):
-            raise ValueError(f"{side} Revo2 config must map six channels to six limited joints")
+    validate_hand_config(hand)

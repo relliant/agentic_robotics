@@ -13,16 +13,8 @@ hold_ids: [nas_standing_hold_A351_3p52_4p08]
 initial_hold_id: nas_standing_hold_A351_3p52_4p08
 
 # Episode-start reference interpolation, not PD target blending or a contact claim.
-# Reset feet are not established as planted; this excursion bound is startup-only
-# and does not relax the recorded support joins or authorize gait/carry blends.
 startup_entry:
   duration_s: 2.0
-  max_joint_speed_rad_s: 2.0
-  max_joint_acceleration_rad_s2: 8.0
-  max_body_speed_m_s: 0.5
-  max_body_acceleration_m_s2: 2.0
-  max_body_angular_speed_rad_s: 3.0
-  max_foot_excursion_m: 0.15
   fk_position_tolerance_m: 0.0001
   fk_orientation_tolerance_rad: 0.001
 

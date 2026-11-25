@@ -1,4 +1,4 @@
-schema_version: 2
+schema_version: 3
 id: Atlas-Move-BoxingBag-G129-Revo2-v0
 source_task_id: Isaac-Move-Boxing-Bag-G129-Dex3-Wholebody
 revision: 1
@@ -30,9 +30,8 @@ semantics:
   completion_phrase: A robot hand reaches the boxing target.
   objectives: [Approach and strike the boxing target, then observe the result.]
   predicates: {target_reached: {description: A hand reaches the boxing target, entities: [boxing_target]}}
-  outcomes: {done: {required: [target_reached], min_frames: 2, min_span_s: 0.02}}
-  predicate_params: {}
-  revision_fields: [entities, completion_phrase, predicate_params]
+  outcomes: {done: {}}
+  revision_fields: [entities, completion_phrase]
 execution: {initial_stage: OBSERVE, initial_hand_stages: {left: open, right: open}, default_attempt_kind: reach, learning_attempt_kinds: [reach], attempt_outcomes: {reach: done}, completion_outcome: done, profiles: {tracking: {adaptation: false}, reach: {adaptation: true}}, phase_profiles: {reach: reach}}
 capabilities: {body_dof: 29, tcp_sides: [left, right], hand_modes: {left: [open, preshape, close], right: [open, preshape, close]}}
 inputs:

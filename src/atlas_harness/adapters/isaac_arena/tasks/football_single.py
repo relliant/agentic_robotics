@@ -1,7 +1,9 @@
 """Official Football Single scene with private donor-equivalent goal evaluation."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+import math
+from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from .common import make_scene_cfg, make_sim_cfg, required_scene_assets, reset_rigid_object
@@ -15,12 +17,66 @@ _REQUIRED_TOP_LEVEL = {
 }
 
 
+def _bind_ball_material(stage, material_cfg, spawn_material, Usd, UsdPhysics, UsdShade) -> dict[str, object]:
+    """Bind the dedicated material on the editable Ball ancestor, then verify colliders."""
+    ball_path = "/World/envs/env_0/Ball"
+    material_path = f"{ball_path}/AtlasFootballMaterial"
+    ball = stage.GetPrimAtPath(ball_path)
+    if not ball or not ball.IsValid():
+        raise RuntimeError("Football Ball is missing before material binding")
+    material = spawn_material(
+        material_path,
+        material_cfg(static_friction=0.5, dynamic_friction=0.4, restitution=0.75,
+                     friction_combine_mode="max", restitution_combine_mode="max"),
+    )
+    if not material or not material.IsValid():
+        raise RuntimeError("Football material creation did not produce a valid material prim")
+    binding = UsdShade.MaterialBindingAPI.Apply(ball)
+    if not binding:
+        raise RuntimeError("Football Ball does not accept a material binding API")
+    binding.Bind(
+        UsdShade.Material(material),
+        bindingStrength=UsdShade.Tokens.strongerThanDescendants,
+        materialPurpose="physics",
+    )
+    expected = {
+        "physics:staticFriction": 0.5, "physics:dynamicFriction": 0.4,
+        "physics:restitution": 0.75, "physxMaterial:frictionCombineMode": "max",
+        "physxMaterial:restitutionCombineMode": "max",
+    }
+    observed = {}
+    for attribute, value in expected.items():
+        actual = material.GetAttribute(attribute).Get()
+        observed[attribute] = actual
+        if isinstance(value, float):
+            if not isinstance(actual, (int, float)) or not math.isclose(float(actual), value, rel_tol=0.0, abs_tol=1e-6):
+                raise RuntimeError(f"Football material {attribute} is {actual!r}, expected {value!r}")
+        elif actual != value:
+            raise RuntimeError(f"Football material {attribute} is {actual!r}, expected {value!r}")
+    colliders = [prim for prim in Usd.PrimRange(ball, Usd.TraverseInstanceProxies()) if prim.HasAPI(UsdPhysics.CollisionAPI)]
+    if not colliders:
+        raise RuntimeError("Football Ball has no collision prims to receive its material")
+    unresolved = []
+    for collider in colliders:
+        bound, relationship = UsdShade.MaterialBindingAPI(collider).ComputeBoundMaterial("physics")
+        if not bound or not bound.GetPrim().IsValid() or bound.GetPath() != material.GetPath() or relationship is None:
+            unresolved.append(collider.GetPath().pathString)
+    if unresolved:
+        raise RuntimeError(f"Football material is not effectively bound to collision prims: {unresolved}")
+    return {
+        "material_path": material.GetPath().pathString, "material_purpose": "physics",
+        "collider_count": len(colliders), "collider_paths": [prim.GetPath().pathString for prim in colliders],
+        "validated": expected, "observed": observed,
+    }
+
+
 @dataclass(frozen=True)
 class FootballSingleTaskPlugin:
     task: Mapping[str, Any]
     robot: Mapping[str, Any]
     physics_dt_s: float
     substeps_per_control_tick: int
+    material_binding_diagnostic: Mapping[str, object] | None = field(default=None, init=False)
 
     def __post_init__(self) -> None:
         unknown = set(self.task) - _REQUIRED_TOP_LEVEL
@@ -59,10 +115,6 @@ class FootballSingleTaskPlugin:
                     ),
                     mass_props=sim_utils.MassPropertiesCfg(mass=float(scene["ball_mass_kg"])),
                     collision_props=sim_utils.CollisionPropertiesCfg(collision_enabled=True, contact_offset=0.005, rest_offset=0.0),
-                    physics_material=sim_utils.RigidBodyMaterialCfg(
-                        static_friction=0.5, dynamic_friction=0.4, restitution=0.75,
-                        friction_combine_mode="max", restitution_combine_mode="max",
-                    ),
                 ),
             ),
             "ground": RigidObjectCfg(
@@ -88,7 +140,18 @@ class FootballSingleTaskPlugin:
         })
 
     def post_spawn(self) -> None:
-        return None
+        """Create and verify the football-only material after the Ball USD is live."""
+        import isaaclab.sim as sim_utils
+        import omni.usd
+        from pxr import Usd, UsdPhysics, UsdShade
+        from isaaclab.sim.spawners.materials.physics_materials import spawn_rigid_body_material
+
+        diagnostic = _bind_ball_material(
+            omni.usd.get_context().get_stage(), sim_utils.RigidBodyMaterialCfg,
+            spawn_rigid_body_material, Usd, UsdPhysics, UsdShade,
+        )
+        object.__setattr__(self, "material_binding_diagnostic", diagnostic)
+        print(f"football_material_binding={json.dumps(diagnostic, sort_keys=True)}", flush=True)
 
     def randomize_episode(self, scene: Any, *, seed: int) -> None:
         import numpy as np

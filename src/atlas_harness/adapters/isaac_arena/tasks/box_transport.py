@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
-from ..shared_robot import validate_robot_config
+from ..shared_robot import hand_actuator_config, resolved_initial_hand_targets, validate_robot_config
 
 
 SOURCE_TASK_ID = "Isaac-Move-PickPlace-Box-G129-Dex3-Wholedoby"
@@ -126,7 +126,8 @@ class BoxTransportTaskPlugin:
         scene = self.task["scene"]
         body = self.robot["body"]
         hand = self.robot["hand"]
-        official_body_asset = self.robot["asset_source"] == "scaletrack_revo2"
+        hand_actuator = hand_actuator_config(hand)
+        official_body_asset = self.robot["asset_source"] in {"scaletrack_revo2", "scaletrack_dex3"}
         camera = self.task["camera"]
         camera_offset = camera["offset"]
         camera_xyz = tuple(float(v) for v in camera_offset["xyz_m"])
@@ -134,20 +135,7 @@ class BoxTransportTaskPlugin:
         if len(camera_xyz) != 3 or len(camera_quat) != 4:
             raise ValueError("camera offset xyz_m/quat_wxyz must have 3/4 values")
         default_joint_pos = dict(body["default_joint_pos"])
-        open_pose = hand["sim_only_poses"]["open"]
-        for side in ("left", "right"):
-            side_cfg = hand["hands"][side]
-            independent: dict[str, float] = {}
-            for channel, name in side_cfg["independent_joint_by_channel"].items():
-                lo, hi = side_cfg["joint_limits_rad"][name]
-                value = float(lo) + float(open_pose[channel]) * (float(hi) - float(lo))
-                independent[name] = value
-                default_joint_pos[name] = value
-            for child_suffix, relation in hand["mimic"].items():
-                parent = f"{side}_{relation['parent']}"
-                default_joint_pos[f"{side}_{child_suffix}"] = (
-                    independent[parent] * float(relation["multiplier"]) + float(relation["offset"])
-                )
+        default_joint_pos.update(resolved_initial_hand_targets(hand))
 
         @configclass
         class AtlasBoxSceneCfg(InteractiveSceneCfg):
@@ -188,7 +176,7 @@ class BoxTransportTaskPlugin:
                            if official_body_asset else {}),
                     ),
                     articulation_props=sim_utils.ArticulationRootPropertiesCfg(
-                        enabled_self_collisions=False, solver_position_iteration_count=8,
+                        enabled_self_collisions=bool(self.robot.get("physical", {}).get("self_collisions", False)), solver_position_iteration_count=8,
                         solver_velocity_iteration_count=4,
                     ),
                 ),
@@ -201,10 +189,7 @@ class BoxTransportTaskPlugin:
                         damping=body["damping"], armature=body["armature"],
                         effort_limit_sim=body["effort_limit"], velocity_limit_sim=body["velocity_limit"],
                     ),
-                    "hands": ImplicitActuatorCfg(
-                        joint_names_expr=[".*_(thumb|index|middle|ring|pinky)_(metacarpal|proximal)_joint"],
-                        stiffness=float(hand["actuator"]["stiffness"]), damping=float(hand["actuator"]["damping"]),
-                    ),
+                    "hands": ImplicitActuatorCfg(**hand_actuator),
                 },
             )
             contact_forces = ContactSensorCfg(

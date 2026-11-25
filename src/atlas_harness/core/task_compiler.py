@@ -59,7 +59,7 @@ def _legacy_box_proposal(output: Mapping, definition: TaskDefinition) -> dict:
     result = {key: output[key] for key in ("status", "task_id", "instruction", "segments")}
     result.update(definition_digest=definition.definition_digest,
                   entities={"box": output.get("find_phrase"), "shelf": output.get("shelf_phrase")},
-                  completion_phrase=output.get("done_phrase"), predicate_params=output.get("predicate_params", {}))
+                  completion_phrase=output.get("done_phrase"))
     result["segments"] = []
     for index, segment in enumerate(output["segments"]):
         if not isinstance(segment, Mapping) or set(segment) != {"phase", "start_s", "end_s", "reference_id", "hand_stage"}:
@@ -74,9 +74,10 @@ def _legacy_box_proposal(output: Mapping, definition: TaskDefinition) -> dict:
 def compile_task(output: Mapping[str, Any], context: Mapping[str, Any]) -> CompiledTask:
     """No fixed phase count/order, support admission, or fabricated demo timelines."""
     definition = TaskDefinition.from_public_context(context["task_definition"])
+    sparse = definition.control_mode in {1, 2}
     catalog = context.get("reference_catalog")
-    if not isinstance(catalog, Mapping) or not catalog:
-        raise ValueError("context requires actual reference metadata keyed by source ID")
+    if not isinstance(catalog, Mapping) or (not sparse and not catalog):
+        raise ValueError("context requires reference metadata keyed by source ID")
     demo_id, duration = context.get("demo_id"), context.get("demo_duration_s")
     if demo_id is not None:
         nonempty(demo_id, "demo_id")
@@ -100,14 +101,21 @@ def compile_task(output: Mapping[str, Any], context: Mapping[str, Any]) -> Compi
     entities = output.get("entities", definition.spec.entities)
     if not isinstance(entities, Mapping) or set(entities) != set(definition.spec.entities):
         raise ValueError("compiled grounding phrases must preserve declared entity IDs")
-    for field in optional:
+    # Archived models can still emit predicate parameters.  They are recognized at
+    # this ingress boundary, discarded, and never alter the semantic definition.
+    for field in ("entities", "completion_phrase"):
         if field in output and field not in definition.spec.revision_fields and output[field] != getattr(definition.spec, field):
             raise ValueError(f"task does not permit compiled changes to {field}")
     spec = replace(definition.spec, entities=entities,
-                   completion_phrase=output.get("completion_phrase", definition.spec.completion_phrase),
-                   predicate_params=output.get("predicate_params", definition.spec.predicate_params))
+                   completion_phrase=output.get("completion_phrase", definition.spec.completion_phrase))
     raw_segments = output["segments"]
-    if not isinstance(raw_segments, Sequence) or isinstance(raw_segments, (str, bytes)) or not raw_segments:
+    if not isinstance(raw_segments, Sequence) or isinstance(raw_segments, (str, bytes)):
+        raise ValueError("segments must be a sequence")
+    if sparse:
+        if raw_segments:
+            raise ValueError("sparse control modes require an empty segments list")
+        return CompiledTask(spec, definition.instruction, demo_id, duration, (), definition)
+    if not raw_segments:
         raise ValueError("provide at least one actual source segment")
     segments, ids = [], set()
     for raw in raw_segments:

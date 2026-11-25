@@ -67,14 +67,12 @@ def bounded_tcp_edit(
 class TcpReferenceBias:
     """Carry executed TCP offsets with the reference root, not world axes.
 
-    This is a bounded editing view; it never advances a clock or mutates the
+    This editing view has no magnitude policy: each successful fast residual is
+    retained until an explicit release. It never advances a clock or mutates the
     original demonstration. All time arguments come from ReferenceManager.
-    Release is explicit and uses a quintic ramp with zero endpoint derivatives.
+    Release uses a quintic ramp with zero endpoint derivatives.
     """
-    def __init__(self, *, max_displacement: float):
-        if not np.isfinite(max_displacement) or max_displacement <= 0:
-            raise ValueError("max bias displacement must be positive and finite")
-        self.max_displacement = float(max_displacement)
+    def __init__(self):
         self._local = np.zeros((2, 3), dtype=float)
         self._release_start: int | None = None
         self._release_ticks = 0
@@ -90,30 +88,71 @@ class TcpReferenceBias:
         t = np.clip((ticks - self._release_start) / self._release_ticks, 0, 1)
         return 1 - (10 * t**3 - 15 * t**4 + 6 * t**5)
 
-    def world_offsets(self, root_quaternions: np.ndarray, ticks: np.ndarray) -> np.ndarray:
-        quats = np.asarray(root_quaternions, dtype=float)
-        clocks = np.asarray(ticks)
-        if (quats.ndim != 2 or quats.shape[1] != 4 or clocks.shape != (len(quats),)
-                or not np.isfinite(quats).all() or not np.isfinite(clocks).all()
+    @staticmethod
+    def _valid_ticks(ticks: np.ndarray, *, count: int) -> np.ndarray:
+        try:
+            clocks = np.asarray(ticks, dtype=float)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("expected finite nonnegative integer reference ticks") from exc
+        if (clocks.shape != (count,) or not np.isfinite(clocks).all()
                 or np.any(clocks < 0) or np.any(clocks != np.floor(clocks))):
-            raise ValueError("expected finite root quaternions[T,4] and reference ticks[T]")
-        return quaternion_rotate(quats[:, None, :], self._local[None, :, :]) * self._weight(clocks)[:, None, None]
+            raise ValueError("expected finite nonnegative integer reference ticks")
+        return clocks
+
+    @staticmethod
+    def _normalized_quaternions(quaternions: np.ndarray) -> np.ndarray:
+        try:
+            quats = np.asarray(quaternions, dtype=float)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("expected finite nonzero root quaternions[T,4]") from exc
+        if quats.ndim != 2 or quats.shape[1] != 4 or not np.isfinite(quats).all():
+            raise ValueError("expected finite nonzero root quaternions[T,4]")
+        # Nested hypot avoids squaring overflow for valid large finite values.
+        norms = np.hypot(np.hypot(quats[:, 0], quats[:, 1]),
+                         np.hypot(quats[:, 2], quats[:, 3]))
+        if not np.isfinite(norms).all() or np.any(norms == 0.0):
+            raise ValueError("expected finite nonzero root quaternions[T,4]")
+        return quats / norms[:, None]
+
+    def world_offsets(self, root_quaternions: np.ndarray, ticks: np.ndarray) -> np.ndarray:
+        quats = self._normalized_quaternions(root_quaternions)
+        clocks = self._valid_ticks(ticks, count=len(quats))
+        # Validate clocks before calculating a release weight. A large local bias
+        # remains allowed, but a nonfinite rotated result is not a control target.
+        with np.errstate(over="raise", invalid="raise"):
+            try:
+                offsets = (quaternion_rotate(quats[:, None, :], self._local[None, :, :])
+                           * self._weight(clocks)[:, None, None])
+            except FloatingPointError as exc:
+                raise ReferenceEditError("TCP bias world offset arithmetic is not finite") from exc
+        if not np.all(np.isfinite(offsets)):
+            raise ReferenceEditError("TCP bias world offset arithmetic is not finite")
+        return offsets
 
     def absorb(self, residual_world: np.ndarray, root_quaternion: np.ndarray, *, tick: int) -> None:
         """Add the actual residual to the editing view before clearing the actor.
 
         The first command is unchanged: edited nominal + zero residual equals
         the previous edited nominal + executed residual, at this same frame.
+        Candidate arithmetic and all validation complete before this view changes.
         """
         value = np.asarray(residual_world, dtype=float)
         quat = np.asarray(root_quaternion, dtype=float)
-        if value.shape != (2, 3) or quat.shape != (4,) or not np.isfinite(value).all():
+        if (value.shape != (2, 3) or quat.shape != (4,)
+                or not np.isfinite(value).all() or not np.isfinite(quat).all()):
             raise ValueError("handoff needs finite left/right offsets[2,3] and root quaternion[4]")
-        # Also validates the clock and quaternion before mutating this view.
-        self.world_offsets(quat[None], np.asarray([tick]))
-        candidate = self._local * self._weight(np.asarray(tick)) + quaternion_rotate(quaternion_conjugate(quat), value)
-        if np.any(np.linalg.norm(candidate, axis=-1) > self.max_displacement + 1e-9):
-            raise ReferenceEditError("accumulated TCP bias exceeds the reference edit bound")
+        # Validate the clock and normalize before any candidate arithmetic.
+        clocks = self._valid_ticks(np.asarray([tick]), count=1)
+        normalized = self._normalized_quaternions(quat[None])[0]
+        weight = self._weight(clocks)[0]
+        with np.errstate(over="raise", invalid="raise"):
+            try:
+                candidate = (self._local * weight
+                             + quaternion_rotate(quaternion_conjugate(normalized), value))
+            except (FloatingPointError, ValueError) as exc:
+                raise ReferenceEditError("accumulated TCP bias arithmetic is not finite") from exc
+        if not np.all(np.isfinite(candidate)):
+            raise ReferenceEditError("accumulated TCP bias arithmetic is not finite")
         self._local = candidate
         self._release_start = None
         self._release_ticks = 0
@@ -123,14 +162,24 @@ class TcpReferenceBias:
                 or isinstance(duration_ticks, bool) or int(duration_ticks) != duration_ticks or duration_ticks < 1
                 or not np.isfinite(max_step_m) or max_step_m <= 0):
             raise ValueError("release needs nonnegative clock, positive duration and step bound")
-        local = self._local * self._weight(np.asarray(tick))
-        # max derivative of quintic smoothstep is 1.875. The bound is on bias
-        # release, separate from the original motion's physical root velocity.
-        if 1.875 * np.max(np.linalg.norm(local, axis=-1)) / duration_ticks > max_step_m:
-            raise ReferenceEditError("bias release is too short for the displacement-rate bound")
+        weight = self._weight(np.asarray(tick))
+        with np.errstate(over="raise", invalid="raise"):
+            try:
+                local = self._local * weight
+                # hypot avoids overflow in the norm used to derive the required
+                # duration, even for unusually large but finite accumulated edits.
+                distances = np.hypot(np.hypot(local[:, 0], local[:, 1]), local[:, 2])
+            except FloatingPointError as exc:
+                raise ReferenceEditError("bias release arithmetic is not finite") from exc
+        if not np.all(np.isfinite(local)) or not np.all(np.isfinite(distances)):
+            raise ReferenceEditError("bias release arithmetic is not finite")
+        try:
+            required = int(np.ceil(1.875 * float(np.max(distances)) / max_step_m))
+        except (FloatingPointError, OverflowError, ValueError) as exc:
+            raise ReferenceEditError("bias release duration overflow") from exc
         self._local = local
         self._release_start = int(tick)
-        self._release_ticks = int(duration_ticks)
+        self._release_ticks = max(int(duration_ticks), required)
 
 
 class PlannedTcpOffset:

@@ -137,43 +137,48 @@ class FastLearner:
     def _train_actor(self) -> float:
         batch = self._sample()
         c, n, u = batch.c, batch.n, batch.u
+        ensemble_requires_grad = [parameter.requires_grad for parameter in self.ensemble.parameters()]
         for parameter in self.ensemble.parameters():
             parameter.requires_grad_(False)
-        self.ensemble.eval()
-        self.actor.train()
-        self.actor_optimizer.zero_grad(set_to_none=True)
-        total = torch.zeros((), device=self.device)
-        discount = 1.0
-        for _ in range(self.config.rollout_horizon):
-            delta = self.actor(c, n)
-            next_u, _ = project_residual(
-                n, u, delta,
-                residual_limit=self.config.residual_limit,
-                rate_limit=self.config.residual_rate_limit,
-                spacing_min=self.config.hand_spacing_min,
-                spacing_max=self.config.hand_spacing_max,
-            )
-            x = n + next_u
-            # Each member provides a differentiable hypothesis; optimizing their mean
-            # does not expose simulator state or train the frozen base controller.
-            c = self.ensemble.mean(c, x)
-            tracking = (c - n).square().mean()
-            smoothness = (next_u - u).square().mean()
-            total = total + discount * (tracking + self.config.delta_penalty * smoothness)
-            discount *= self.config.rollout_discount
-            u = next_u
-        loss = total / self.config.rollout_horizon
-        loss.backward()
-        nn.utils.clip_grad_norm_(self.actor.parameters(), self.config.grad_clip_norm)
-        self.actor_optimizer.step()
-        for parameter in self.ensemble.parameters():
-            parameter.requires_grad_(True)
-        # Priors must remain fixed even after restoring learned members.
-        for member in self.ensemble.members:
-            for parameter in member.prior.parameters():
-                parameter.requires_grad_(False)
-        self._actor_steps += 1
-        return float(loss.detach().cpu())
+        try:
+            self.ensemble.eval()
+            self.actor.train()
+            self.actor_optimizer.zero_grad(set_to_none=True)
+            total = torch.zeros((), device=self.device)
+            discount = 1.0
+            for _ in range(self.config.rollout_horizon):
+                delta = self.actor(c, n)
+                next_u, impossible = project_residual(
+                    n, u, delta,
+                    residual_limit=self.config.residual_limit,
+                    rate_limit=self.config.residual_rate_limit,
+                    spacing_min=self.config.hand_spacing_min,
+                    spacing_max=self.config.hand_spacing_max,
+                )
+                if bool(impossible.any()):
+                    raise ValueError("learner rollout cannot satisfy residual hand-spacing constraints")
+                x = n + next_u
+                # Each member provides a differentiable hypothesis; optimizing their mean
+                # does not expose simulator state or train the frozen base controller.
+                c = self.ensemble.mean(c, x)
+                tracking = (c - n).square().mean()
+                smoothness = (next_u - u).square().mean()
+                total = total + discount * (tracking + self.config.delta_penalty * smoothness)
+                discount *= self.config.rollout_discount
+                u = next_u
+            loss = total / self.config.rollout_horizon
+            loss.backward()
+            nn.utils.clip_grad_norm_(self.actor.parameters(), self.config.grad_clip_norm)
+            self.actor_optimizer.step()
+            self._actor_steps += 1
+            return float(loss.detach().cpu())
+        finally:
+            for parameter, requires_grad in zip(self.ensemble.parameters(), ensemble_requires_grad):
+                parameter.requires_grad_(requires_grad)
+            # Priors must remain fixed even after an impossible rollout error.
+            for member in self.ensemble.members:
+                for parameter in member.prior.parameters():
+                    parameter.requires_grad_(False)
 
     def snapshot(self) -> LearnerSnapshot:
         with self._lock:

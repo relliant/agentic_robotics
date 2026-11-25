@@ -48,11 +48,9 @@ monotonic emission times, optional simulation tick, and sanitized public data.
 A receipt reports `complete`, `errors`, and `dropped`. A trace failure is
 observational and must not veto a valid model action.
 
-The current temporary full-task recorder forwards this option and the selected
-task package. It decorates that plugin's scene factory to add the spectator
-camera without mutating the plugin (the box plugin is frozen), and forwards its
-physics, randomization and evaluation unchanged. Omitted manifest/reference/catalog
-arguments now use the task package, including reference-only mode.
+The current temporary full-task recorder forwards this option, the selected task package, and optional `--robot-config`. It records the resolved package/profile provenance and the filtered public `robot_context`; it does not record credentials, source media, simulator GT, or a claim that the configured asset was physically validated. The wrapper decorates that plugin's scene factory to add the spectator camera without mutating the plugin (the box plugin is frozen), and forwards its physics, randomization and evaluation unchanged. Omitted manifest/reference/catalog arguments use the task package, including reference-only mode. Its per-task camera profiles are authored framing inputs for the seven known task plugins; `runtime_visibility_verified=false` until a particular native recording is inspected, so profile selection is not a visibility guarantee.
+
+Recorder integration is **partially in progress**: selector/provenance/camera support is implemented in [isaac_full_task_recording.py](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/isaac_full_task_recording.py), and its real FFmpeg seven-frame/every-PTS, cooperative-cancellation, and late-progress fixtures pass. It remains a tmp-only wrapper and has not yet performed the newly approved seven-task Dex3 debug batch. Those fixtures establish neither native Isaac capture nor a task result, physics success, public-trace completeness, or video delivery.
 
 For a **separately authorized future real run**, this records a single debug
 and public model events (fresh output paths required):
@@ -60,7 +58,9 @@ and public model events (fresh output paths required):
 ```bash
 .venv/bin/python tmp/diagnostics/isaac_full_task_recording.py \
   tmp/diagnostics/my_task_recording \
-  --task-config configs/tasks/box_transport.yaml --debug-only --seed 17 \
+  --task-config configs/tasks/box_transport.yaml \
+  --robot-config configs/robots/scaletrack_g1_dex3.yaml \
+  --debug-only --seed 17 \
   --model-trace-output tmp/diagnostics/my_task_public_trace
 ```
 

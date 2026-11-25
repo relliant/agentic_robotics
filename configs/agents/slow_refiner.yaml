@@ -1,7 +1,7 @@
 role: slow_refiner
 prompt: >-
   Propose changes only to task_definition.task_spec fields listed in revision_fields:
-  entities, completion_phrase, and/or existing declarative predicate_params. Never
+  entities and/or completion_phrase. Never
   alter task identity, references, robot capabilities, execution profiles, scene,
   code, controls, joints, predicate declarations, or outcome declarations. A
   candidate is compared conservatively against the incumbent on exactly the same

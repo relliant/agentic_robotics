@@ -13,15 +13,17 @@ def parse_patch(output: Mapping, spec) -> SpecPatch:
     allowed = {"status", "entities", "completion_phrase", "predicate_params", "reason", "evidence_ids"}
     if not isinstance(output, Mapping) or set(output) - allowed or output.get("status") != "proposal":
         raise ValueError("invalid task-scoped revision patch")
-    values = {key: output[key] for key in ("entities", "completion_phrase", "predicate_params") if key in output}
-    if not values or any(value is None for value in values.values()):
-        raise ValueError("empty or null revision patch")
+    values = {key: output[key] for key in ("entities", "completion_phrase") if key in output}
+    # A legacy predicate_params-only patch is deliberately a no-op rather than a
+    # semantic veto.  SlowRevision reports it as no effective patch.
+    if not values and "predicate_params" not in output:
+        raise ValueError("revision patch has no effective fields")
+    if any(value is None for value in values.values()):
+        raise ValueError("null revision patch")
     if set(values) - set(spec.revision_fields):
         raise ValueError("patch changes fields this task did not declare revisable")
     if "entities" in values and (not isinstance(values["entities"], Mapping) or set(values["entities"]) != set(spec.entities)):
         raise ValueError("revision may change entity phrases but not declared entity IDs")
-    if not SlowRevision.patch_parameters_allowed(spec.predicate_params, values.get("predicate_params")):
-        raise ValueError("patch changes protected predicate structure")
     replace(spec, **values, version=spec.version + 1)
     return SpecPatch(spec.version, **values)
 

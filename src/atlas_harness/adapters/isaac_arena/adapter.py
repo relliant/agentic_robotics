@@ -97,16 +97,17 @@ class IsaacArenaAdapter:
         target = np.asarray([targets_by_name[name] for name in joint_names], dtype=np.float32)
         if not np.all(np.isfinite(target)):
             raise ValueError("joint targets contain NaN or infinity")
-        limits = self.robot.data.soft_joint_pos_limits[0].detach().cpu().numpy()
-        outside = (target < limits[:, 0]) | (target > limits[:, 1])
+        hard_limits = self.robot.data.joint_pos_limits[0].detach().cpu().numpy()
+        outside_hard_limits = (target < hard_limits[:, 0]) | (target > hard_limits[:, 1])
         # ScaleBFM outputs PD equilibrium targets, not measured joint positions.
         # Forward body targets unchanged, as upstream does; PhysX joint constraints
         # and actuator effort/velocity limits still bound the physical response.
-        # Independent hand commands retain their position-range validation.
-        bad = [joint_names[i] for i in np.flatnonzero(outside)
+        # Independent hand commands are checked against articulation hard limits,
+        # not the separately tightened soft range.
+        bad = [joint_names[i] for i in np.flatnonzero(outside_hard_limits)
                if joint_names[i] not in self._body_joint_names]
         if bad:
-            raise ValueError(f"joint targets outside soft limits: {bad}")
+            raise ValueError(f"joint targets outside articulation hard limits: {bad}")
         import torch
 
         tensor = torch.as_tensor(target, device=self.robot.device).unsqueeze(0)
@@ -217,6 +218,8 @@ class IsaacArenaAdapter:
             for idx, name in enumerate(self.robot.body_names)
         }
         root_pos = cpu(robot_data.root_pos_w)
+        # Match native precision so float32 0.30 is included at the boundary.
+        fall_height = np.asarray(0.30, dtype=root_pos.dtype)
         body_linear = cpu(robot_data.body_link_lin_vel_w)
         body_angular = cpu(robot_data.body_link_ang_vel_w)
         return RobotObservation(
@@ -234,5 +237,5 @@ class IsaacArenaAdapter:
             },
             body_pose_w=body_pose,
             rgbd=snapshot,
-            fell=bool(root_pos[2] < 0.45),
+            fell=bool(root_pos[2] <= fall_height),
         )
