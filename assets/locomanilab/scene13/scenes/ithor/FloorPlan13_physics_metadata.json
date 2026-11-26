@@ -1,0 +1,3454 @@
+{
+    "objects": {
+        "oven_25827471c7fc4d1b055b68eb7fa4b621_1_0_0": {
+            "hash_name": "oven_25827471c7fc4d1b055b68eb7fa4b621_1_0_0",
+            "asset_id": "oven_FP13",
+            "object_id": "oven_FP13_0",
+            "category": "Oven",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "oven_25827471c7fc4d1b055b68eb7fa4b621_1_0_0": "oven_FP13",
+                    "oven_25827471c7fc4d1b055b68eb7fa4b621_1_1_0": "oven_FP13_oven_FP13_drawer",
+                    "oven_25827471c7fc4d1b055b68eb7fa4b621_1_2_0": "oven_FP13_oven_FP13_drawer_handle",
+                    "oven_25827471c7fc4d1b055b68eb7fa4b621_1_3_0": "oven_FP13_oven_FP13",
+                    "oven_25827471c7fc4d1b055b68eb7fa4b621_1_4_0": "oven_FP13_oven_FP13_door",
+                    "oven_25827471c7fc4d1b055b68eb7fa4b621_1_5_0": "oven_FP13_oven_FP13_door_handle"
+                },
+                "joints": {
+                    "oven_25827471c7fc4d1b055b68eb7fa4b621_1_1_0_joint_0": "oven_FP13_joint",
+                    "oven_25827471c7fc4d1b055b68eb7fa4b621_1_4_0_door1_1": "oven_FP13_oven_FP13_door__1"
+                },
+                "sites": {
+                    "oven_25827471c7fc4d1b055b68eb7fa4b621_1_1_0_drawerReceptacle0_0": "oven_FP13_oven_FP13_drawer_Receptacle_0",
+                    "oven_25827471c7fc4d1b055b68eb7fa4b621_1_3_0_Receptacle0_1": "oven_FP13_oven_FP13_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "dishwasher_190793e4e8e89153d412648d1a3f3482_1_0_0": {
+            "hash_name": "dishwasher_190793e4e8e89153d412648d1a3f3482_1_0_0",
+            "asset_id": "dishwasher_FP13",
+            "object_id": "dishwasher_FP13_1",
+            "category": "Dishwasher",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "dishwasher_190793e4e8e89153d412648d1a3f3482_1_0_0": "dishwasher_FP13",
+                    "dishwasher_190793e4e8e89153d412648d1a3f3482_1_1_0": "dishwasher_FP13_dishwasher_FP13",
+                    "dishwasher_190793e4e8e89153d412648d1a3f3482_1_2_0": "dishwasher_FP13_dishwasher_door_FP13",
+                    "dishwasher_190793e4e8e89153d412648d1a3f3482_1_3_0": "dishwasher_FP13_dishwasher_door_handle_FP13"
+                },
+                "joints": {
+                    "dishwasher_190793e4e8e89153d412648d1a3f3482_1_2_0_joint_0": "dishwasher_FP13_joint"
+                },
+                "sites": {
+                    "dishwasher_190793e4e8e89153d412648d1a3f3482_1_1_0_Receptacle0_0": "dishwasher_FP13_dishwasher_FP13_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "bowl_0edf7e6cf6327a9271981c502739c394_1_0_0": {
+            "hash_name": "bowl_0edf7e6cf6327a9271981c502739c394_1_0_0",
+            "asset_id": "Bowl_13",
+            "object_id": "Bowl_13_0",
+            "category": "Bowl",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "bowl_0edf7e6cf6327a9271981c502739c394_1_0_0": "Bowl_13",
+                    "bowl_0edf7e6cf6327a9271981c502739c394_1_1_0": "Bowl_13_bowl_13"
+                },
+                "joints": {
+                    "bowl_0edf7e6cf6327a9271981c502739c394_1_0_0_jntfree_0": "Bowl_13_free"
+                },
+                "sites": {
+                    "bowl_0edf7e6cf6327a9271981c502739c394_1_1_0_bowl13ReceptacleCollider0_0": "Bowl_13_bowl_13_ReceptacleCollider_0",
+                    "bowl_0edf7e6cf6327a9271981c502739c394_1_1_0_bowl13ReceptacleCollider1_1": "Bowl_13_bowl_13_ReceptacleCollider_1"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "tomato_22c8760e2779c3d32900cbf38b1f3110_1_0_0": {
+            "hash_name": "tomato_22c8760e2779c3d32900cbf38b1f3110_1_0_0",
+            "asset_id": "Tomato_13",
+            "object_id": "Tomato_13_1",
+            "category": "Tomato",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "tomato_22c8760e2779c3d32900cbf38b1f3110_1_0_0": "Tomato_13",
+                    "tomato_22c8760e2779c3d32900cbf38b1f3110_1_1_0": "Tomato_13_tomato_b3_mesh"
+                },
+                "joints": {
+                    "tomato_22c8760e2779c3d32900cbf38b1f3110_1_0_0_jntfree_0": "Tomato_13_free"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "soapdispenser_5d19aa492cef980f8e362cf6547b6531_1_0_0": {
+            "hash_name": "soapdispenser_5d19aa492cef980f8e362cf6547b6531_1_0_0",
+            "asset_id": "Soap_Bottle_13",
+            "object_id": "Soap_Bottle_13_2",
+            "category": "SoapBottle",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "soapdispenser_5d19aa492cef980f8e362cf6547b6531_1_0_0": "Soap_Bottle_13",
+                    "soapdispenser_5d19aa492cef980f8e362cf6547b6531_1_1_0": "Soap_Bottle_13_soap_bottle_13",
+                    "soapdispenser_5d19aa492cef980f8e362cf6547b6531_1_2_0": "Soap_Bottle_13_soap_bottle_volume_13"
+                },
+                "joints": {
+                    "soapdispenser_5d19aa492cef980f8e362cf6547b6531_1_0_0_jntfree_0": "Soap_Bottle_13_free"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "mug_38903e9f02926f380b587d1b9de9c00b_1_0_0": {
+            "hash_name": "mug_38903e9f02926f380b587d1b9de9c00b_1_0_0",
+            "asset_id": "Mug_2",
+            "object_id": "Mug_2_3",
+            "category": "Mug",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "mug_38903e9f02926f380b587d1b9de9c00b_1_0_0": "Mug_2",
+                    "mug_38903e9f02926f380b587d1b9de9c00b_1_1_0": "Mug_2_mug_2"
+                },
+                "joints": {
+                    "mug_38903e9f02926f380b587d1b9de9c00b_1_0_0_jntfree_0": "Mug_2_free"
+                },
+                "sites": {
+                    "mug_38903e9f02926f380b587d1b9de9c00b_1_1_0_mug2ReceptacleCollider0_0": "Mug_2_mug_2_ReceptacleCollider_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "coffeemaker_55a2a032f4e9e87211c966dd6bad39a1_1_0_0": {
+            "hash_name": "coffeemaker_55a2a032f4e9e87211c966dd6bad39a1_1_0_0",
+            "asset_id": "coffee_machine_13",
+            "object_id": "coffee_machine_13_4",
+            "category": "CoffeeMachine",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "coffeemaker_55a2a032f4e9e87211c966dd6bad39a1_1_0_0": "coffee_machine_13",
+                    "coffeemaker_55a2a032f4e9e87211c966dd6bad39a1_1_1_0": "coffee_machine_13_coffee_machine_12"
+                },
+                "joints": {
+                    "coffeemaker_55a2a032f4e9e87211c966dd6bad39a1_1_0_0_jntfree_0": "coffee_machine_13_free"
+                },
+                "sites": {
+                    "coffeemaker_55a2a032f4e9e87211c966dd6bad39a1_1_1_0_coffeemachine12ReceptacleCollider0_0": "coffee_machine_13_coffee_machine_12_ReceptacleCollider_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "apple_4f3579b55d045edf74291cb0380452ac_1_0_0": {
+            "hash_name": "apple_4f3579b55d045edf74291cb0380452ac_1_0_0",
+            "asset_id": "Apple_13",
+            "object_id": "Apple_13_5",
+            "category": "Apple",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "apple_4f3579b55d045edf74291cb0380452ac_1_0_0": "Apple_13",
+                    "apple_4f3579b55d045edf74291cb0380452ac_1_1_0": "Apple_13_apple_a13"
+                },
+                "joints": {
+                    "apple_4f3579b55d045edf74291cb0380452ac_1_0_0_jntfree_0": "Apple_13_free"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "ashcan_53523c67c1106883ab074f22f1853b74_1_0_0": {
+            "hash_name": "ashcan_53523c67c1106883ab074f22f1853b74_1_0_0",
+            "asset_id": "bin_13",
+            "object_id": "bin_13_6",
+            "category": "GarbageCan",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "ashcan_53523c67c1106883ab074f22f1853b74_1_0_0": "bin_13",
+                    "ashcan_53523c67c1106883ab074f22f1853b74_1_1_0": "bin_13_bin_13"
+                },
+                "joints": {
+                    "ashcan_53523c67c1106883ab074f22f1853b74_1_0_0_jntfree_0": "bin_13_free"
+                },
+                "sites": {
+                    "ashcan_53523c67c1106883ab074f22f1853b74_1_1_0_ReceptacleCollider0_0": "bin_13_bin_13_ReceptacleCollider_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "toaster_83511fc6279aaab85001c689133caad7_1_0_0": {
+            "hash_name": "toaster_83511fc6279aaab85001c689133caad7_1_0_0",
+            "asset_id": "Toaster_13",
+            "object_id": "Toaster_13_7",
+            "category": "Toaster",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "toaster_83511fc6279aaab85001c689133caad7_1_0_0": "Toaster_13",
+                    "toaster_83511fc6279aaab85001c689133caad7_1_1_0": "Toaster_13_Mesh_7207bc27",
+                    "toaster_83511fc6279aaab85001c689133caad7_1_2_0": "Toaster_13_toaster_lever_13_51ce71e2"
+                },
+                "joints": {
+                    "toaster_83511fc6279aaab85001c689133caad7_1_0_0_jntfree_0": "freejnt",
+                    "toaster_83511fc6279aaab85001c689133caad7_1_2_0_joint_1": "Toaster_13_joint"
+                },
+                "sites": {
+                    "toaster_83511fc6279aaab85001c689133caad7_1_1_0_Mesh7207bc27Receptacle0_0": "Toaster_13_Mesh_7207bc27_Receptacle_0",
+                    "toaster_83511fc6279aaab85001c689133caad7_1_1_0_Mesh7207bc27Receptacle1_1": "Toaster_13_Mesh_7207bc27_Receptacle_1"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "microwaveoven_d685e2c81c1a4e1b74cb482c247f5f17_1_0_0": {
+            "hash_name": "microwaveoven_d685e2c81c1a4e1b74cb482c247f5f17_1_0_0",
+            "asset_id": "Microwave_13",
+            "object_id": "Microwave_13_8",
+            "category": "Microwave",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "microwaveoven_d685e2c81c1a4e1b74cb482c247f5f17_1_0_0": "Microwave_13",
+                    "microwaveoven_d685e2c81c1a4e1b74cb482c247f5f17_1_1_0": "Microwave_13_bodymesh_d286d122",
+                    "microwaveoven_d685e2c81c1a4e1b74cb482c247f5f17_1_2_0": "Microwave_13_doormesh_38b91067"
+                },
+                "joints": {
+                    "microwaveoven_d685e2c81c1a4e1b74cb482c247f5f17_1_0_0_jntfree_0": "freejnt",
+                    "microwaveoven_d685e2c81c1a4e1b74cb482c247f5f17_1_2_0_joint_1": "Microwave_13_joint"
+                },
+                "sites": {
+                    "microwaveoven_d685e2c81c1a4e1b74cb482c247f5f17_1_1_0_bodymeshd286d122Receptacle0_0": "Microwave_13_bodymesh_d286d122_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "refrigerator_14a808d19515703c7e4cc20a5049143a_1_0_0": {
+            "hash_name": "refrigerator_14a808d19515703c7e4cc20a5049143a_1_0_0",
+            "asset_id": "Fridge_13",
+            "object_id": "Fridge_13_9",
+            "category": "Fridge",
+            "object_enum": "thor_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_0_0": "Fridge_13",
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_1_0": "Fridge_13_FridgeBodyMesh_c076ae67",
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_2_0": "Fridge_13_fridge_drawer1_15_3a72cfe1",
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_3_0": "Fridge_13_fridge_drawer2_15_2978f794",
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_4_0": "Fridge_13_fridge_freezerdoor_15_eeb165c9",
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_5_0": "Fridge_13_fridge_freezerdoor_handle_c3_03a26a89",
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_6_0": "Fridge_13_Mesh_93c90bee",
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_7_0": "Fridge_13_fridge_maindoor1_handle_c3_9844e0d8",
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_8_0": "Fridge_13_Mesh_823b9666",
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_9_0": "Fridge_13_fridge_maindoor2_handle_c3_282f2ebb"
+                },
+                "joints": {
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_2_0_joint_0": "Fridge_13_joint",
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_3_0_fridgedrawer2152978f7941_1": "Fridge_13_fridge_drawer2_15_2978f794__1",
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_4_0_fridgefreezerdoor15eeb165c91_2": "Fridge_13_fridge_freezerdoor_15_eeb165c9__1",
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_6_0_Mesh93c90bee1_3": "Fridge_13_Mesh_93c90bee__1",
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_8_0_Mesh823b96661_4": "Fridge_13_Mesh_823b9666__1"
+                },
+                "sites": {
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_1_0_FridgeBodyMeshc076ae67Receptacle0_0": "Fridge_13_FridgeBodyMesh_c076ae67_Receptacle_0",
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_1_0_FridgeBodyMeshc076ae67Receptacle1_1": "Fridge_13_FridgeBodyMesh_c076ae67_Receptacle_1",
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_1_0_FridgeBodyMeshc076ae67Receptacle2_2": "Fridge_13_FridgeBodyMesh_c076ae67_Receptacle_2",
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_1_0_FridgeBodyMeshc076ae67Receptacle3_3": "Fridge_13_FridgeBodyMesh_c076ae67_Receptacle_3",
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_2_0_fridgedrawer1153a72cfe1Receptacle0_4": "Fridge_13_fridge_drawer1_15_3a72cfe1_Receptacle_0",
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_3_0_fridgedrawer2152978f794Receptacle0_5": "Fridge_13_fridge_drawer2_15_2978f794_Receptacle_0",
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_4_0_fridgefreezerdoor15eeb165c9Receptacle0_6": "Fridge_13_fridge_freezerdoor_15_eeb165c9_Receptacle_0",
+                    "refrigerator_14a808d19515703c7e4cc20a5049143a_1_4_0_fridgefreezerdoor15eeb165c9Receptacle1_7": "Fridge_13_fridge_freezerdoor_15_eeb165c9_Receptacle_1"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "knob_9a0edd288eecea9c2e7a79b4fa076b06_1_0_0": {
+            "hash_name": "knob_9a0edd288eecea9c2e7a79b4fa076b06_1_0_0",
+            "asset_id": "StoveKnob_94503631",
+            "object_id": "StoveKnob_94503631_2",
+            "category": "StoveKnob",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "knob_9a0edd288eecea9c2e7a79b4fa076b06_1_0_0": "StoveKnob_94503631",
+                    "knob_9a0edd288eecea9c2e7a79b4fa076b06_1_1_0": "StoveKnob_94503631_Knob_4bbad537"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "knob_08cbb1645eb1342558fe3edbdb46413c_1_0_0": {
+            "hash_name": "knob_08cbb1645eb1342558fe3edbdb46413c_1_0_0",
+            "asset_id": "StoveKnob_1db79986",
+            "object_id": "StoveKnob_1db79986_3",
+            "category": "StoveKnob",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "knob_08cbb1645eb1342558fe3edbdb46413c_1_0_0": "StoveKnob_1db79986",
+                    "knob_08cbb1645eb1342558fe3edbdb46413c_1_1_0": "StoveKnob_1db79986_Knob_30f13db2"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "knob_7a8bc177313d2b205458880931c022a6_1_0_0": {
+            "hash_name": "knob_7a8bc177313d2b205458880931c022a6_1_0_0",
+            "asset_id": "StoveKnob_e48a6322",
+            "object_id": "StoveKnob_e48a6322_4",
+            "category": "StoveKnob",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "knob_7a8bc177313d2b205458880931c022a6_1_0_0": "StoveKnob_e48a6322",
+                    "knob_7a8bc177313d2b205458880931c022a6_1_1_0": "StoveKnob_e48a6322_Knob_8a9b82f0"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "knob_b33c55cb3232f918d84daa338ce96bbf_1_0_0": {
+            "hash_name": "knob_b33c55cb3232f918d84daa338ce96bbf_1_0_0",
+            "asset_id": "StoveKnob_12d8f02c",
+            "object_id": "StoveKnob_12d8f02c_5",
+            "category": "StoveKnob",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "knob_b33c55cb3232f918d84daa338ce96bbf_1_0_0": "StoveKnob_12d8f02c",
+                    "knob_b33c55cb3232f918d84daa338ce96bbf_1_1_0": "StoveKnob_12d8f02c_Knob_dd1a1cdb"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "electricswitch_4aee32ac88c37856724215673eaa0f9d_1_0_0": {
+            "hash_name": "electricswitch_4aee32ac88c37856724215673eaa0f9d_1_0_0",
+            "asset_id": "Light_Switch_13",
+            "object_id": "Light_Switch_13_10",
+            "category": "LightSwitch",
+            "object_enum": "thor_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "electricswitch_4aee32ac88c37856724215673eaa0f9d_1_0_0": "Light_Switch_13",
+                    "electricswitch_4aee32ac88c37856724215673eaa0f9d_1_1_0": "Light_Switch_13_light_switch_18",
+                    "electricswitch_4aee32ac88c37856724215673eaa0f9d_1_2_0": "Light_Switch_13_light_switch_dial_18"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "bread_627e75c340b3bec0b1a41749094fb0d9_1_0_0": {
+            "hash_name": "bread_627e75c340b3bec0b1a41749094fb0d9_1_0_0",
+            "asset_id": "Bread_13",
+            "object_id": "Bread_13_11",
+            "category": "Bread",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "bread_627e75c340b3bec0b1a41749094fb0d9_1_0_0": "Bread_13",
+                    "bread_627e75c340b3bec0b1a41749094fb0d9_1_1_0": "Bread_13_bread6_a_mesh"
+                },
+                "joints": {
+                    "bread_627e75c340b3bec0b1a41749094fb0d9_1_0_0_jntfree_0": "Bread_13_free"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "lettuce_98c9e41dc2913d5d21c591d7bad9237e_1_0_0": {
+            "hash_name": "lettuce_98c9e41dc2913d5d21c591d7bad9237e_1_0_0",
+            "asset_id": "Lettuce_13",
+            "object_id": "Lettuce_13_12",
+            "category": "Lettuce",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "lettuce_98c9e41dc2913d5d21c591d7bad9237e_1_0_0": "Lettuce_13",
+                    "lettuce_98c9e41dc2913d5d21c591d7bad9237e_1_1_0": "Lettuce_13_lettuce_b4"
+                },
+                "joints": {
+                    "lettuce_98c9e41dc2913d5d21c591d7bad9237e_1_0_0_jntfree_0": "Lettuce_13_free"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "peppershaker_d3a7b2ab4bd62388f7ea7dd2ef7c1fdc_1_0_0": {
+            "hash_name": "peppershaker_d3a7b2ab4bd62388f7ea7dd2ef7c1fdc_1_0_0",
+            "asset_id": "Pepper_Shaker_1",
+            "object_id": "Pepper_Shaker_1_13",
+            "category": "PepperShaker",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "peppershaker_d3a7b2ab4bd62388f7ea7dd2ef7c1fdc_1_0_0": "Pepper_Shaker_1",
+                    "peppershaker_d3a7b2ab4bd62388f7ea7dd2ef7c1fdc_1_1_0": "Pepper_Shaker_1_Cylinder.000"
+                },
+                "joints": {
+                    "peppershaker_d3a7b2ab4bd62388f7ea7dd2ef7c1fdc_1_0_0_jntfree_0": "Pepper_Shaker_1_free"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "saltshaker_fae1c48e1d061403dc3bc39cef9e979a_1_0_0": {
+            "hash_name": "saltshaker_fae1c48e1d061403dc3bc39cef9e979a_1_0_0",
+            "asset_id": "Salt_Shaker_1",
+            "object_id": "Salt_Shaker_1_14",
+            "category": "SaltShaker",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "saltshaker_fae1c48e1d061403dc3bc39cef9e979a_1_0_0": "Salt_Shaker_1",
+                    "saltshaker_fae1c48e1d061403dc3bc39cef9e979a_1_1_0": "Salt_Shaker_1_Cylinder.003"
+                },
+                "joints": {
+                    "saltshaker_fae1c48e1d061403dc3bc39cef9e979a_1_0_0_jntfree_0": "Salt_Shaker_1_free"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "knife_ddd3867ee8b360621e97c1da8ea8906d_1_0_0": {
+            "hash_name": "knife_ddd3867ee8b360621e97c1da8ea8906d_1_0_0",
+            "asset_id": "Knife_3",
+            "object_id": "Knife_3_15",
+            "category": "Knife",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "knife_ddd3867ee8b360621e97c1da8ea8906d_1_0_0": "Knife_3",
+                    "knife_ddd3867ee8b360621e97c1da8ea8906d_1_1_0": "Knife_3_Cube.013"
+                },
+                "joints": {
+                    "knife_ddd3867ee8b360621e97c1da8ea8906d_1_0_0_jntfree_0": "Knife_3_free"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "plate_838def382388bb29da57a8cddc03b072_1_0_0": {
+            "hash_name": "plate_838def382388bb29da57a8cddc03b072_1_0_0",
+            "asset_id": "Plate_13",
+            "object_id": "Plate_13_16",
+            "category": "Plate",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "plate_838def382388bb29da57a8cddc03b072_1_0_0": "Plate_13",
+                    "plate_838def382388bb29da57a8cddc03b072_1_1_0": "Plate_13_plate_13"
+                },
+                "joints": {
+                    "plate_838def382388bb29da57a8cddc03b072_1_0_0_jntfree_0": "Plate_13_free"
+                },
+                "sites": {
+                    "plate_838def382388bb29da57a8cddc03b072_1_1_0_plate13ReceptacleCollider0_0": "Plate_13_plate_13_ReceptacleCollider_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "egg_90ac4704a427669f3e6c8af344d2d0d3_1_0_0": {
+            "hash_name": "egg_90ac4704a427669f3e6c8af344d2d0d3_1_0_0",
+            "asset_id": "Egg_13",
+            "object_id": "Egg_13_17",
+            "category": "Egg",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "egg_90ac4704a427669f3e6c8af344d2d0d3_1_0_0": "Egg_13",
+                    "egg_90ac4704a427669f3e6c8af344d2d0d3_1_1_0": "Egg_13_egg_13"
+                },
+                "joints": {
+                    "egg_90ac4704a427669f3e6c8af344d2d0d3_1_0_0_jntfree_0": "Egg_13_free"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cup_8375d1854544e7fff9c778ce52d47800_1_0_0": {
+            "hash_name": "cup_8375d1854544e7fff9c778ce52d47800_1_0_0",
+            "asset_id": "Cup_13",
+            "object_id": "Cup_13_18",
+            "category": "Cup",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "cup_8375d1854544e7fff9c778ce52d47800_1_0_0": "Cup_13",
+                    "cup_8375d1854544e7fff9c778ce52d47800_1_1_0": "Cup_13_cup_13"
+                },
+                "joints": {
+                    "cup_8375d1854544e7fff9c778ce52d47800_1_0_0_jntfree_0": "Cup_13_free"
+                },
+                "sites": {
+                    "cup_8375d1854544e7fff9c778ce52d47800_1_1_0_cup13ReceptacleCollider0_0": "Cup_13_cup_13_ReceptacleCollider_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "spatula_291e31b285474249721c8a7b1bac877a_1_0_0": {
+            "hash_name": "spatula_291e31b285474249721c8a7b1bac877a_1_0_0",
+            "asset_id": "Spatula_1",
+            "object_id": "Spatula_1_19",
+            "category": "Spatula",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "spatula_291e31b285474249721c8a7b1bac877a_1_0_0": "Spatula_1",
+                    "spatula_291e31b285474249721c8a7b1bac877a_1_1_0": "Spatula_1_Spatula1.003"
+                },
+                "joints": {
+                    "spatula_291e31b285474249721c8a7b1bac877a_1_0_0_jntfree_0": "Spatula_1_free"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "spoon_573130d7496422c068be3abf14b0dcf0_1_0_0": {
+            "hash_name": "spoon_573130d7496422c068be3abf14b0dcf0_1_0_0",
+            "asset_id": "Spoon_1",
+            "object_id": "Spoon_1_20",
+            "category": "Spoon",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "spoon_573130d7496422c068be3abf14b0dcf0_1_0_0": "Spoon_1",
+                    "spoon_573130d7496422c068be3abf14b0dcf0_1_1_0": "Spoon_1_Spoon.002"
+                },
+                "joints": {
+                    "spoon_573130d7496422c068be3abf14b0dcf0_1_0_0_jntfree_0": "Spoon_1_free"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "fork_a17d780ca6a79038b069eb7768c962c4_1_0_0": {
+            "hash_name": "fork_a17d780ca6a79038b069eb7768c962c4_1_0_0",
+            "asset_id": "Fork_1",
+            "object_id": "Fork_1_21",
+            "category": "Fork",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "fork_a17d780ca6a79038b069eb7768c962c4_1_0_0": "Fork_1",
+                    "fork_a17d780ca6a79038b069eb7768c962c4_1_1_0": "Fork_1_Fork.002"
+                },
+                "joints": {
+                    "fork_a17d780ca6a79038b069eb7768c962c4_1_0_0_jntfree_0": "Fork_1_free"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "pot_1872b2bd4761d77f0c3a49c4588ef4c3_1_0_0": {
+            "hash_name": "pot_1872b2bd4761d77f0c3a49c4588ef4c3_1_0_0",
+            "asset_id": "Pot_13",
+            "object_id": "Pot_13_22",
+            "category": "Pot",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "pot_1872b2bd4761d77f0c3a49c4588ef4c3_1_0_0": "Pot_13",
+                    "pot_1872b2bd4761d77f0c3a49c4588ef4c3_1_1_0": "Pot_13_pot_13"
+                },
+                "joints": {
+                    "pot_1872b2bd4761d77f0c3a49c4588ef4c3_1_0_0_jntfree_0": "Pot_13_free"
+                },
+                "sites": {
+                    "pot_1872b2bd4761d77f0c3a49c4588ef4c3_1_1_0_pot13ReceptacleCollider0_0": "Pot_13_pot_13_ReceptacleCollider_0",
+                    "pot_1872b2bd4761d77f0c3a49c4588ef4c3_1_1_0_pot13ReceptacleCollider1_1": "Pot_13_pot_13_ReceptacleCollider_1"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "papertowel_8c3d7f3c8d8e3b95ccf7fae0c1cac322_1_0_0": {
+            "hash_name": "papertowel_8c3d7f3c8d8e3b95ccf7fae0c1cac322_1_0_0",
+            "asset_id": "Paper_Towel_1",
+            "object_id": "Paper_Towel_1_23",
+            "category": "PaperTowelRoll",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "papertowel_8c3d7f3c8d8e3b95ccf7fae0c1cac322_1_0_0": "Paper_Towel_1",
+                    "papertowel_8c3d7f3c8d8e3b95ccf7fae0c1cac322_1_1_0": "Paper_Towel_1_paper_towel_1",
+                    "papertowel_8c3d7f3c8d8e3b95ccf7fae0c1cac322_1_2_0": "Paper_Towel_1_paper_towel_paper_1"
+                },
+                "joints": {
+                    "papertowel_8c3d7f3c8d8e3b95ccf7fae0c1cac322_1_0_0_jntfree_0": "Paper_Towel_1_free"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "winebottle_201eb4050e30f10e57909e4c975910e9_1_0_0": {
+            "hash_name": "winebottle_201eb4050e30f10e57909e4c975910e9_1_0_0",
+            "asset_id": "Wine_Bottle_1",
+            "object_id": "Wine_Bottle_1_24",
+            "category": "WineBottle",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "winebottle_201eb4050e30f10e57909e4c975910e9_1_0_0": "Wine_Bottle_1",
+                    "winebottle_201eb4050e30f10e57909e4c975910e9_1_1_0": "Wine_Bottle_1_wine_bottle_1"
+                },
+                "joints": {
+                    "winebottle_201eb4050e30f10e57909e4c975910e9_1_0_0_jntfree_0": "Wine_Bottle_1_free"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "butterknife_b2b8a251c5e331c4017267a6e05c76d5_1_0_0": {
+            "hash_name": "butterknife_b2b8a251c5e331c4017267a6e05c76d5_1_0_0",
+            "asset_id": "ButterKnife_1",
+            "object_id": "ButterKnife_1_25",
+            "category": "ButterKnife",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "butterknife_b2b8a251c5e331c4017267a6e05c76d5_1_0_0": "ButterKnife_1",
+                    "butterknife_b2b8a251c5e331c4017267a6e05c76d5_1_1_0": "ButterKnife_1_Knife.001"
+                },
+                "joints": {
+                    "butterknife_b2b8a251c5e331c4017267a6e05c76d5_1_0_0_jntfree_0": "ButterKnife_1_free"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "sponge_41cc9aa65073b4cd1fc4d9871335148d_1_0_0": {
+            "hash_name": "sponge_41cc9aa65073b4cd1fc4d9871335148d_1_0_0",
+            "asset_id": "Dish_Sponge_1",
+            "object_id": "Dish_Sponge_1_26",
+            "category": "DishSponge",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "sponge_41cc9aa65073b4cd1fc4d9871335148d_1_0_0": "Dish_Sponge_1",
+                    "sponge_41cc9aa65073b4cd1fc4d9871335148d_1_1_0": "Dish_Sponge_1_Cube.194"
+                },
+                "joints": {
+                    "sponge_41cc9aa65073b4cd1fc4d9871335148d_1_0_0_jntfree_0": "Dish_Sponge_1_free"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "Irishpotato_361f25dfd6f7907d2065fffb6e0c6649_1_0_0": {
+            "hash_name": "Irishpotato_361f25dfd6f7907d2065fffb6e0c6649_1_0_0",
+            "asset_id": "Potato_13",
+            "object_id": "Potato_13_27",
+            "category": "Potato",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "Irishpotato_361f25dfd6f7907d2065fffb6e0c6649_1_0_0": "Potato_13",
+                    "Irishpotato_361f25dfd6f7907d2065fffb6e0c6649_1_1_0": "Potato_13_potato_b3"
+                },
+                "joints": {
+                    "Irishpotato_361f25dfd6f7907d2065fffb6e0c6649_1_0_0_jntfree_0": "Potato_13_free"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "pencil_04d685f59ba31abb2c3114e046a77deb_1_0_0": {
+            "hash_name": "pencil_04d685f59ba31abb2c3114e046a77deb_1_0_0",
+            "asset_id": "Pencil_5",
+            "object_id": "Pencil_5_28",
+            "category": "Pencil",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "pencil_04d685f59ba31abb2c3114e046a77deb_1_0_0": "Pencil_5",
+                    "pencil_04d685f59ba31abb2c3114e046a77deb_1_1_0": "Pencil_5_Cylinder.228"
+                },
+                "joints": {
+                    "pencil_04d685f59ba31abb2c3114e046a77deb_1_0_0_jntfree_0": "Pencil_5_free"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cookingpan_4da4a422c19c7482d3513dc63425448b_1_0_0": {
+            "hash_name": "cookingpan_4da4a422c19c7482d3513dc63425448b_1_0_0",
+            "asset_id": "Pan_13",
+            "object_id": "Pan_13_29",
+            "category": "Pan",
+            "object_enum": "thor_obj",
+            "is_static": false,
+            "name_map": {
+                "bodies": {
+                    "cookingpan_4da4a422c19c7482d3513dc63425448b_1_0_0": "Pan_13",
+                    "cookingpan_4da4a422c19c7482d3513dc63425448b_1_1_0": "Pan_13_pan_13"
+                },
+                "joints": {
+                    "cookingpan_4da4a422c19c7482d3513dc63425448b_1_0_0_jntfree_0": "Pan_13_free"
+                },
+                "sites": {
+                    "cookingpan_4da4a422c19c7482d3513dc63425448b_1_1_0_pan13ReceptacleCollider0_0": "Pan_13_pan_13_ReceptacleCollider_0",
+                    "cookingpan_4da4a422c19c7482d3513dc63425448b_1_1_0_pan13ReceptacleCollider1_1": "Pan_13_pan_13_ReceptacleCollider_1"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cabinet_d89e1d45db4df699f1523e864dc47d93_1_0_0": {
+            "hash_name": "cabinet_d89e1d45db4df699f1523e864dc47d93_1_0_0",
+            "asset_id": "Cabinet_5ec98fe1",
+            "object_id": "Cabinet_5ec98fe1_6",
+            "category": "Cabinet",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cabinet_d89e1d45db4df699f1523e864dc47d93_1_0_0": "Cabinet_5ec98fe1",
+                    "cabinet_d89e1d45db4df699f1523e864dc47d93_1_1_0": "Cabinet_5ec98fe1_Mesh_1662ff2a",
+                    "cabinet_d89e1d45db4df699f1523e864dc47d93_1_2_0": "Cabinet_5ec98fe1_handle_1_305mm_01_26d48194"
+                },
+                "joints": {
+                    "cabinet_d89e1d45db4df699f1523e864dc47d93_1_1_0_joint_0": "Cabinet_5ec98fe1_joint"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cabinet_15485faebd128be4a82a920531409927_1_0_0": {
+            "hash_name": "cabinet_15485faebd128be4a82a920531409927_1_0_0",
+            "asset_id": "Cabinet_bb7d308a",
+            "object_id": "Cabinet_bb7d308a_7",
+            "category": "Cabinet",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cabinet_15485faebd128be4a82a920531409927_1_0_0": "Cabinet_bb7d308a",
+                    "cabinet_15485faebd128be4a82a920531409927_1_1_0": "Cabinet_bb7d308a_Mesh_8790c188",
+                    "cabinet_15485faebd128be4a82a920531409927_1_2_0": "Cabinet_bb7d308a_handle_1_305mm_01_c22e8312"
+                },
+                "joints": {
+                    "cabinet_15485faebd128be4a82a920531409927_1_1_0_joint_0": "Cabinet_bb7d308a_joint"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cabinet_fddd860bf3a900226ed80088435e7420_1_0_0": {
+            "hash_name": "cabinet_fddd860bf3a900226ed80088435e7420_1_0_0",
+            "asset_id": "Cabinet_decff4cc",
+            "object_id": "Cabinet_decff4cc_8",
+            "category": "Cabinet",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cabinet_fddd860bf3a900226ed80088435e7420_1_0_0": "Cabinet_decff4cc",
+                    "cabinet_fddd860bf3a900226ed80088435e7420_1_1_0": "Cabinet_decff4cc_Mesh_0217aad0",
+                    "cabinet_fddd860bf3a900226ed80088435e7420_1_2_0": "Cabinet_decff4cc_handle_1_305mm_01_4b7fd1cf"
+                },
+                "joints": {
+                    "cabinet_fddd860bf3a900226ed80088435e7420_1_1_0_joint_0": "Cabinet_decff4cc_joint"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "drawer_b9d03e316706c2c2d46a990ed913704a_1_0_0": {
+            "hash_name": "drawer_b9d03e316706c2c2d46a990ed913704a_1_0_0",
+            "asset_id": "Drawer_c7f65777",
+            "object_id": "Drawer_c7f65777_9",
+            "category": "Drawer",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "drawer_b9d03e316706c2c2d46a990ed913704a_1_0_0": "Drawer_c7f65777",
+                    "drawer_b9d03e316706c2c2d46a990ed913704a_1_1_0": "Drawer_c7f65777_Mesh_01_9227e99a",
+                    "drawer_b9d03e316706c2c2d46a990ed913704a_1_2_0": "Drawer_c7f65777_handle_1_178mm_01_9398ee3d"
+                },
+                "joints": {
+                    "drawer_b9d03e316706c2c2d46a990ed913704a_1_1_0_joint_0": "Drawer_c7f65777_joint"
+                },
+                "sites": {
+                    "drawer_b9d03e316706c2c2d46a990ed913704a_1_1_0_Mesh019227e99aReceptacle0_0": "Drawer_c7f65777_Mesh_01_9227e99a_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cabinet_96006eb82c1de18abdd5896762d6dfaa_1_0_0": {
+            "hash_name": "cabinet_96006eb82c1de18abdd5896762d6dfaa_1_0_0",
+            "asset_id": "Cabinet_9f477c4c",
+            "object_id": "Cabinet_9f477c4c_10",
+            "category": "Cabinet",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cabinet_96006eb82c1de18abdd5896762d6dfaa_1_0_0": "Cabinet_9f477c4c",
+                    "cabinet_96006eb82c1de18abdd5896762d6dfaa_1_1_0": "Cabinet_9f477c4c_Mesh_01_ddf5b87e",
+                    "cabinet_96006eb82c1de18abdd5896762d6dfaa_1_2_0": "Cabinet_9f477c4c_handle_1_305mm_01_33e088da"
+                },
+                "joints": {
+                    "cabinet_96006eb82c1de18abdd5896762d6dfaa_1_1_0_joint_0": "Cabinet_9f477c4c_joint"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "drawer_2b3c1baef96fd9b573922e2415a1656b_1_0_0": {
+            "hash_name": "drawer_2b3c1baef96fd9b573922e2415a1656b_1_0_0",
+            "asset_id": "Drawer_9ff0e3e7",
+            "object_id": "Drawer_9ff0e3e7_11",
+            "category": "Drawer",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "drawer_2b3c1baef96fd9b573922e2415a1656b_1_0_0": "Drawer_9ff0e3e7",
+                    "drawer_2b3c1baef96fd9b573922e2415a1656b_1_1_0": "Drawer_9ff0e3e7_Mesh_01_5edb8829",
+                    "drawer_2b3c1baef96fd9b573922e2415a1656b_1_2_0": "Drawer_9ff0e3e7_handle_1_178mm_01_fbacedc7"
+                },
+                "joints": {
+                    "drawer_2b3c1baef96fd9b573922e2415a1656b_1_1_0_joint_0": "Drawer_9ff0e3e7_joint"
+                },
+                "sites": {
+                    "drawer_2b3c1baef96fd9b573922e2415a1656b_1_1_0_Mesh015edb8829Receptacle0_0": "Drawer_9ff0e3e7_Mesh_01_5edb8829_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "drawer_b86295b22749ca5e064656558391aa98_1_0_0": {
+            "hash_name": "drawer_b86295b22749ca5e064656558391aa98_1_0_0",
+            "asset_id": "Drawer_bc660a92",
+            "object_id": "Drawer_bc660a92_12",
+            "category": "Drawer",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "drawer_b86295b22749ca5e064656558391aa98_1_0_0": "Drawer_bc660a92",
+                    "drawer_b86295b22749ca5e064656558391aa98_1_1_0": "Drawer_bc660a92_Mesh_01_cb3ab0fe",
+                    "drawer_b86295b22749ca5e064656558391aa98_1_2_0": "Drawer_bc660a92_handle_1_76mm_01_e0c0643d"
+                },
+                "joints": {
+                    "drawer_b86295b22749ca5e064656558391aa98_1_1_0_joint_0": "Drawer_bc660a92_joint"
+                },
+                "sites": {
+                    "drawer_b86295b22749ca5e064656558391aa98_1_1_0_Mesh01cb3ab0feReceptacle0_0": "Drawer_bc660a92_Mesh_01_cb3ab0fe_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cabinet_b9790b0f6d722ff80fd39c478f09e1ef_1_0_0": {
+            "hash_name": "cabinet_b9790b0f6d722ff80fd39c478f09e1ef_1_0_0",
+            "asset_id": "Cabinet_a82a9c16",
+            "object_id": "Cabinet_a82a9c16_13",
+            "category": "Cabinet",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cabinet_b9790b0f6d722ff80fd39c478f09e1ef_1_0_0": "Cabinet_a82a9c16",
+                    "cabinet_b9790b0f6d722ff80fd39c478f09e1ef_1_1_0": "Cabinet_a82a9c16_Mesh_6a7a9faa",
+                    "cabinet_b9790b0f6d722ff80fd39c478f09e1ef_1_2_0": "Cabinet_a82a9c16_handle_1_305mm_01_73246a88"
+                },
+                "joints": {
+                    "cabinet_b9790b0f6d722ff80fd39c478f09e1ef_1_1_0_joint_0": "Cabinet_a82a9c16_joint"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cabinet_932d67ff69e06da24c0c2ba0b042aa26_1_0_0": {
+            "hash_name": "cabinet_932d67ff69e06da24c0c2ba0b042aa26_1_0_0",
+            "asset_id": "Cabinet_7adc1205",
+            "object_id": "Cabinet_7adc1205_14",
+            "category": "Cabinet",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cabinet_932d67ff69e06da24c0c2ba0b042aa26_1_0_0": "Cabinet_7adc1205",
+                    "cabinet_932d67ff69e06da24c0c2ba0b042aa26_1_1_0": "Cabinet_7adc1205_Mesh_(1)_a3a3e598",
+                    "cabinet_932d67ff69e06da24c0c2ba0b042aa26_1_2_0": "Cabinet_7adc1205_handle_1_305mm_01_cce51ec0"
+                },
+                "joints": {
+                    "cabinet_932d67ff69e06da24c0c2ba0b042aa26_1_1_0_joint_0": "Cabinet_7adc1205_joint"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "drawer_63afd2e561e942c7e7393c1ee006931e_1_0_0": {
+            "hash_name": "drawer_63afd2e561e942c7e7393c1ee006931e_1_0_0",
+            "asset_id": "Drawer_27db713c",
+            "object_id": "Drawer_27db713c_15",
+            "category": "Drawer",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "drawer_63afd2e561e942c7e7393c1ee006931e_1_0_0": "Drawer_27db713c",
+                    "drawer_63afd2e561e942c7e7393c1ee006931e_1_1_0": "Drawer_27db713c_Mesh_01_15b696fa",
+                    "drawer_63afd2e561e942c7e7393c1ee006931e_1_2_0": "Drawer_27db713c_handle_1_178mm_01_6f0f53c4"
+                },
+                "joints": {
+                    "drawer_63afd2e561e942c7e7393c1ee006931e_1_1_0_joint_0": "Drawer_27db713c_joint"
+                },
+                "sites": {
+                    "drawer_63afd2e561e942c7e7393c1ee006931e_1_1_0_Mesh0115b696faReceptacle0_0": "Drawer_27db713c_Mesh_01_15b696fa_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "drawer_5fb1d9d2de83425f6868e6c51805ab6e_1_0_0": {
+            "hash_name": "drawer_5fb1d9d2de83425f6868e6c51805ab6e_1_0_0",
+            "asset_id": "Drawer_cac64d61",
+            "object_id": "Drawer_cac64d61_16",
+            "category": "Drawer",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "drawer_5fb1d9d2de83425f6868e6c51805ab6e_1_0_0": "Drawer_cac64d61",
+                    "drawer_5fb1d9d2de83425f6868e6c51805ab6e_1_1_0": "Drawer_cac64d61_Mesh_01_43ae3313",
+                    "drawer_5fb1d9d2de83425f6868e6c51805ab6e_1_2_0": "Drawer_cac64d61_handle_1_178mm_01_888b0213"
+                },
+                "joints": {
+                    "drawer_5fb1d9d2de83425f6868e6c51805ab6e_1_1_0_joint_0": "Drawer_cac64d61_joint"
+                },
+                "sites": {
+                    "drawer_5fb1d9d2de83425f6868e6c51805ab6e_1_1_0_Mesh0143ae3313Receptacle0_0": "Drawer_cac64d61_Mesh_01_43ae3313_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "drawer_008c0c0a7bc73471bf35f5fb3a98c586_1_0_0": {
+            "hash_name": "drawer_008c0c0a7bc73471bf35f5fb3a98c586_1_0_0",
+            "asset_id": "Drawer_7f6923d8",
+            "object_id": "Drawer_7f6923d8_17",
+            "category": "Drawer",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "drawer_008c0c0a7bc73471bf35f5fb3a98c586_1_0_0": "Drawer_7f6923d8",
+                    "drawer_008c0c0a7bc73471bf35f5fb3a98c586_1_1_0": "Drawer_7f6923d8_Mesh_01_436fcead",
+                    "drawer_008c0c0a7bc73471bf35f5fb3a98c586_1_2_0": "Drawer_7f6923d8_handle_1_178mm_01_7bfe54bd"
+                },
+                "joints": {
+                    "drawer_008c0c0a7bc73471bf35f5fb3a98c586_1_1_0_joint_0": "Drawer_7f6923d8_joint"
+                },
+                "sites": {
+                    "drawer_008c0c0a7bc73471bf35f5fb3a98c586_1_1_0_Mesh01436fceadReceptacle0_0": "Drawer_7f6923d8_Mesh_01_436fcead_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "drawer_20362c27420d208f3a128905ceebfe44_1_0_0": {
+            "hash_name": "drawer_20362c27420d208f3a128905ceebfe44_1_0_0",
+            "asset_id": "Drawer_6f05b7d1",
+            "object_id": "Drawer_6f05b7d1_18",
+            "category": "Drawer",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "drawer_20362c27420d208f3a128905ceebfe44_1_0_0": "Drawer_6f05b7d1",
+                    "drawer_20362c27420d208f3a128905ceebfe44_1_1_0": "Drawer_6f05b7d1_Mesh_01_252b2fd3",
+                    "drawer_20362c27420d208f3a128905ceebfe44_1_2_0": "Drawer_6f05b7d1_handle_1_178mm_01_38ddfa50"
+                },
+                "joints": {
+                    "drawer_20362c27420d208f3a128905ceebfe44_1_1_0_joint_0": "Drawer_6f05b7d1_joint"
+                },
+                "sites": {
+                    "drawer_20362c27420d208f3a128905ceebfe44_1_1_0_Mesh01252b2fd3Receptacle0_0": "Drawer_6f05b7d1_Mesh_01_252b2fd3_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "drawer_5aa53e825b46f4720e66774129cdddea_1_0_0": {
+            "hash_name": "drawer_5aa53e825b46f4720e66774129cdddea_1_0_0",
+            "asset_id": "Drawer_e0b0bc36",
+            "object_id": "Drawer_e0b0bc36_19",
+            "category": "Drawer",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "drawer_5aa53e825b46f4720e66774129cdddea_1_0_0": "Drawer_e0b0bc36",
+                    "drawer_5aa53e825b46f4720e66774129cdddea_1_1_0": "Drawer_e0b0bc36_Mesh_01_4e56a742",
+                    "drawer_5aa53e825b46f4720e66774129cdddea_1_2_0": "Drawer_e0b0bc36_handle_1_178mm_01_2b22adcd"
+                },
+                "joints": {
+                    "drawer_5aa53e825b46f4720e66774129cdddea_1_1_0_joint_0": "Drawer_e0b0bc36_joint"
+                },
+                "sites": {
+                    "drawer_5aa53e825b46f4720e66774129cdddea_1_1_0_Mesh014e56a742Receptacle0_0": "Drawer_e0b0bc36_Mesh_01_4e56a742_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cabinet_d01d38ea7f9630ffdeaaee4e79b78f5a_1_0_0": {
+            "hash_name": "cabinet_d01d38ea7f9630ffdeaaee4e79b78f5a_1_0_0",
+            "asset_id": "Cabinet_c60d98c0",
+            "object_id": "Cabinet_c60d98c0_20",
+            "category": "Cabinet",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cabinet_d01d38ea7f9630ffdeaaee4e79b78f5a_1_0_0": "Cabinet_c60d98c0",
+                    "cabinet_d01d38ea7f9630ffdeaaee4e79b78f5a_1_1_0": "Cabinet_c60d98c0_Mesh_fba758d8",
+                    "cabinet_d01d38ea7f9630ffdeaaee4e79b78f5a_1_2_0": "Cabinet_c60d98c0_handle_1_305mm_01_daac0a2a"
+                },
+                "joints": {
+                    "cabinet_d01d38ea7f9630ffdeaaee4e79b78f5a_1_1_0_joint_0": "Cabinet_c60d98c0_joint"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cabinet_8c2ce27a39ca69c241fab69d5f21bd53_1_0_0": {
+            "hash_name": "cabinet_8c2ce27a39ca69c241fab69d5f21bd53_1_0_0",
+            "asset_id": "Cabinet_e09fba8d",
+            "object_id": "Cabinet_e09fba8d_21",
+            "category": "Cabinet",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cabinet_8c2ce27a39ca69c241fab69d5f21bd53_1_0_0": "Cabinet_e09fba8d",
+                    "cabinet_8c2ce27a39ca69c241fab69d5f21bd53_1_1_0": "Cabinet_e09fba8d_Mesh_8ca58cd2",
+                    "cabinet_8c2ce27a39ca69c241fab69d5f21bd53_1_2_0": "Cabinet_e09fba8d_handle_1_305mm_01_f189fe7b"
+                },
+                "joints": {
+                    "cabinet_8c2ce27a39ca69c241fab69d5f21bd53_1_1_0_joint_0": "Cabinet_e09fba8d_joint"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cabinet_950ef598dde2f80407949cada4926b24_1_0_0": {
+            "hash_name": "cabinet_950ef598dde2f80407949cada4926b24_1_0_0",
+            "asset_id": "Cabinet_3cef8869",
+            "object_id": "Cabinet_3cef8869_22",
+            "category": "Cabinet",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cabinet_950ef598dde2f80407949cada4926b24_1_0_0": "Cabinet_3cef8869",
+                    "cabinet_950ef598dde2f80407949cada4926b24_1_1_0": "Cabinet_3cef8869_Mesh_9cc80424",
+                    "cabinet_950ef598dde2f80407949cada4926b24_1_2_0": "Cabinet_3cef8869_handle_1_305mm_01_81b9dec9"
+                },
+                "joints": {
+                    "cabinet_950ef598dde2f80407949cada4926b24_1_1_0_joint_0": "Cabinet_3cef8869_joint"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cabinet_0f1f683874e1bb083d8a233b858d8807_1_0_0": {
+            "hash_name": "cabinet_0f1f683874e1bb083d8a233b858d8807_1_0_0",
+            "asset_id": "Cabinet_a7a28ff4",
+            "object_id": "Cabinet_a7a28ff4_23",
+            "category": "Cabinet",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cabinet_0f1f683874e1bb083d8a233b858d8807_1_0_0": "Cabinet_a7a28ff4",
+                    "cabinet_0f1f683874e1bb083d8a233b858d8807_1_1_0": "Cabinet_a7a28ff4_Mesh_ba600bcb",
+                    "cabinet_0f1f683874e1bb083d8a233b858d8807_1_2_0": "Cabinet_a7a28ff4_handle_1_305mm_01_da6b0178"
+                },
+                "joints": {
+                    "cabinet_0f1f683874e1bb083d8a233b858d8807_1_1_0_joint_0": "Cabinet_a7a28ff4_joint"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cabinet_828b3a373fe3b9dabd9ae9785fff3173_1_0_0": {
+            "hash_name": "cabinet_828b3a373fe3b9dabd9ae9785fff3173_1_0_0",
+            "asset_id": "Cabinet_ee152af5",
+            "object_id": "Cabinet_ee152af5_24",
+            "category": "Cabinet",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cabinet_828b3a373fe3b9dabd9ae9785fff3173_1_0_0": "Cabinet_ee152af5",
+                    "cabinet_828b3a373fe3b9dabd9ae9785fff3173_1_1_0": "Cabinet_ee152af5_Mesh_4a511082",
+                    "cabinet_828b3a373fe3b9dabd9ae9785fff3173_1_2_0": "Cabinet_ee152af5_handle_1_305mm_01_0cd207d4"
+                },
+                "joints": {
+                    "cabinet_828b3a373fe3b9dabd9ae9785fff3173_1_1_0_joint_0": "Cabinet_ee152af5_joint"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cabinet_845399be356712608a16cabee3e15d60_1_0_0": {
+            "hash_name": "cabinet_845399be356712608a16cabee3e15d60_1_0_0",
+            "asset_id": "Cabinet_f8112d61",
+            "object_id": "Cabinet_f8112d61_25",
+            "category": "Cabinet",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cabinet_845399be356712608a16cabee3e15d60_1_0_0": "Cabinet_f8112d61",
+                    "cabinet_845399be356712608a16cabee3e15d60_1_1_0": "Cabinet_f8112d61_Mesh_5aa681c4",
+                    "cabinet_845399be356712608a16cabee3e15d60_1_2_0": "Cabinet_f8112d61_handle_1_305mm_01_14d1a58d"
+                },
+                "joints": {
+                    "cabinet_845399be356712608a16cabee3e15d60_1_1_0_joint_0": "Cabinet_f8112d61_joint"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cabinet_5c87af913cedacac9ae5545bc4fb6816_1_0_0": {
+            "hash_name": "cabinet_5c87af913cedacac9ae5545bc4fb6816_1_0_0",
+            "asset_id": "Cabinet_d7cf6fd8",
+            "object_id": "Cabinet_d7cf6fd8_26",
+            "category": "Cabinet",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cabinet_5c87af913cedacac9ae5545bc4fb6816_1_0_0": "Cabinet_d7cf6fd8",
+                    "cabinet_5c87af913cedacac9ae5545bc4fb6816_1_1_0": "Cabinet_d7cf6fd8_Mesh_a6e3b25f",
+                    "cabinet_5c87af913cedacac9ae5545bc4fb6816_1_2_0": "Cabinet_d7cf6fd8_handle_1_305mm_01_693ea6e9"
+                },
+                "joints": {
+                    "cabinet_5c87af913cedacac9ae5545bc4fb6816_1_1_0_joint_0": "Cabinet_d7cf6fd8_joint"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cabinet_3d87b66aea4cfe8b38cb0495ddd9c688_1_0_0": {
+            "hash_name": "cabinet_3d87b66aea4cfe8b38cb0495ddd9c688_1_0_0",
+            "asset_id": "Cabinet_27994d0b",
+            "object_id": "Cabinet_27994d0b_27",
+            "category": "Cabinet",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cabinet_3d87b66aea4cfe8b38cb0495ddd9c688_1_0_0": "Cabinet_27994d0b",
+                    "cabinet_3d87b66aea4cfe8b38cb0495ddd9c688_1_1_0": "Cabinet_27994d0b_Mesh_208b0d4c",
+                    "cabinet_3d87b66aea4cfe8b38cb0495ddd9c688_1_2_0": "Cabinet_27994d0b_handle_1_305mm_01_84095961"
+                },
+                "joints": {
+                    "cabinet_3d87b66aea4cfe8b38cb0495ddd9c688_1_1_0_joint_0": "Cabinet_27994d0b_joint"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cabinet_310a5185af20c9afbc3d0cd151b27a56_1_0_0": {
+            "hash_name": "cabinet_310a5185af20c9afbc3d0cd151b27a56_1_0_0",
+            "asset_id": "Cabinet_9e27753c",
+            "object_id": "Cabinet_9e27753c_28",
+            "category": "Cabinet",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cabinet_310a5185af20c9afbc3d0cd151b27a56_1_0_0": "Cabinet_9e27753c",
+                    "cabinet_310a5185af20c9afbc3d0cd151b27a56_1_1_0": "Cabinet_9e27753c_Mesh_8ca9afe8",
+                    "cabinet_310a5185af20c9afbc3d0cd151b27a56_1_2_0": "Cabinet_9e27753c_handle_1_305mm_01_9f5ead31"
+                },
+                "joints": {
+                    "cabinet_310a5185af20c9afbc3d0cd151b27a56_1_1_0_joint_0": "Cabinet_9e27753c_joint"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "drawer_37741cfdc52dcc25b980a759361c05b9_1_0_0": {
+            "hash_name": "drawer_37741cfdc52dcc25b980a759361c05b9_1_0_0",
+            "asset_id": "Drawer_eea1a644",
+            "object_id": "Drawer_eea1a644_29",
+            "category": "Drawer",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "drawer_37741cfdc52dcc25b980a759361c05b9_1_0_0": "Drawer_eea1a644",
+                    "drawer_37741cfdc52dcc25b980a759361c05b9_1_1_0": "Drawer_eea1a644_Mesh_01_c7bc1b77",
+                    "drawer_37741cfdc52dcc25b980a759361c05b9_1_2_0": "Drawer_eea1a644_handle_1_178mm_01_f0b3aee3"
+                },
+                "joints": {
+                    "drawer_37741cfdc52dcc25b980a759361c05b9_1_1_0_joint_0": "Drawer_eea1a644_joint"
+                },
+                "sites": {
+                    "drawer_37741cfdc52dcc25b980a759361c05b9_1_1_0_Mesh01c7bc1b77Receptacle0_0": "Drawer_eea1a644_Mesh_01_c7bc1b77_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cabinet_3cbdb608fce77593b00f3d0b08f57658_1_0_0": {
+            "hash_name": "cabinet_3cbdb608fce77593b00f3d0b08f57658_1_0_0",
+            "asset_id": "Cabinet_d516a7dc",
+            "object_id": "Cabinet_d516a7dc_30",
+            "category": "Cabinet",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cabinet_3cbdb608fce77593b00f3d0b08f57658_1_0_0": "Cabinet_d516a7dc",
+                    "cabinet_3cbdb608fce77593b00f3d0b08f57658_1_1_0": "Cabinet_d516a7dc_Mesh_96b9d4ba",
+                    "cabinet_3cbdb608fce77593b00f3d0b08f57658_1_2_0": "Cabinet_d516a7dc_handle_1_305mm_be9c2d8e"
+                },
+                "joints": {
+                    "cabinet_3cbdb608fce77593b00f3d0b08f57658_1_1_0_joint_0": "Cabinet_d516a7dc_joint"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "drawer_92742c3dd4b8ac383780b25b59bf3185_1_0_0": {
+            "hash_name": "drawer_92742c3dd4b8ac383780b25b59bf3185_1_0_0",
+            "asset_id": "Drawer_84644e20",
+            "object_id": "Drawer_84644e20_31",
+            "category": "Drawer",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "drawer_92742c3dd4b8ac383780b25b59bf3185_1_0_0": "Drawer_84644e20",
+                    "drawer_92742c3dd4b8ac383780b25b59bf3185_1_1_0": "Drawer_84644e20_Mesh_01_5de55070",
+                    "drawer_92742c3dd4b8ac383780b25b59bf3185_1_2_0": "Drawer_84644e20_handle_1_178mm_01_9e785eb8"
+                },
+                "joints": {
+                    "drawer_92742c3dd4b8ac383780b25b59bf3185_1_1_0_joint_0": "Drawer_84644e20_joint"
+                },
+                "sites": {
+                    "drawer_92742c3dd4b8ac383780b25b59bf3185_1_1_0_Mesh015de55070Receptacle0_0": "Drawer_84644e20_Mesh_01_5de55070_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cabinet_61b2e36ed825873844651da5e2d9cc31_1_0_0": {
+            "hash_name": "cabinet_61b2e36ed825873844651da5e2d9cc31_1_0_0",
+            "asset_id": "Cabinet_becfca4c",
+            "object_id": "Cabinet_becfca4c_32",
+            "category": "Cabinet",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cabinet_61b2e36ed825873844651da5e2d9cc31_1_0_0": "Cabinet_becfca4c",
+                    "cabinet_61b2e36ed825873844651da5e2d9cc31_1_1_0": "Cabinet_becfca4c_Mesh_f99db779",
+                    "cabinet_61b2e36ed825873844651da5e2d9cc31_1_2_0": "Cabinet_becfca4c_handle_1_305mm_4bce4fe1"
+                },
+                "joints": {
+                    "cabinet_61b2e36ed825873844651da5e2d9cc31_1_1_0_joint_0": "Cabinet_becfca4c_joint"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "drawer_a31b061180a7fe7ac674437e9fc8af9e_1_0_0": {
+            "hash_name": "drawer_a31b061180a7fe7ac674437e9fc8af9e_1_0_0",
+            "asset_id": "Drawer_ba3427d8",
+            "object_id": "Drawer_ba3427d8_33",
+            "category": "Drawer",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "drawer_a31b061180a7fe7ac674437e9fc8af9e_1_0_0": "Drawer_ba3427d8",
+                    "drawer_a31b061180a7fe7ac674437e9fc8af9e_1_1_0": "Drawer_ba3427d8_Mesh_01_8552c06b",
+                    "drawer_a31b061180a7fe7ac674437e9fc8af9e_1_2_0": "Drawer_ba3427d8_handle_1_178mm_01_d9d2b281"
+                },
+                "joints": {
+                    "drawer_a31b061180a7fe7ac674437e9fc8af9e_1_1_0_joint_0": "Drawer_ba3427d8_joint"
+                },
+                "sites": {
+                    "drawer_a31b061180a7fe7ac674437e9fc8af9e_1_1_0_Mesh018552c06bReceptacle0_0": "Drawer_ba3427d8_Mesh_01_8552c06b_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cabinet_72f0245b8916b9b09204c66204086866_1_0_0": {
+            "hash_name": "cabinet_72f0245b8916b9b09204c66204086866_1_0_0",
+            "asset_id": "Cabinet_2599e4c4",
+            "object_id": "Cabinet_2599e4c4_34",
+            "category": "Cabinet",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cabinet_72f0245b8916b9b09204c66204086866_1_0_0": "Cabinet_2599e4c4",
+                    "cabinet_72f0245b8916b9b09204c66204086866_1_1_0": "Cabinet_2599e4c4_Mesh_6f4353c2",
+                    "cabinet_72f0245b8916b9b09204c66204086866_1_2_0": "Cabinet_2599e4c4_handle_1_305mm_e24b66a8435"
+                },
+                "joints": {
+                    "cabinet_72f0245b8916b9b09204c66204086866_1_1_0_joint_0": "Cabinet_2599e4c4_joint"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "drawer_e26e26471f6713f9d65d8c90f140b484_1_0_0": {
+            "hash_name": "drawer_e26e26471f6713f9d65d8c90f140b484_1_0_0",
+            "asset_id": "Drawer_cc86269e",
+            "object_id": "Drawer_cc86269e_35",
+            "category": "Drawer",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "drawer_e26e26471f6713f9d65d8c90f140b484_1_0_0": "Drawer_cc86269e",
+                    "drawer_e26e26471f6713f9d65d8c90f140b484_1_1_0": "Drawer_cc86269e_Mesh_01_925e1a1e",
+                    "drawer_e26e26471f6713f9d65d8c90f140b484_1_2_0": "Drawer_cc86269e_handle_1_178mm_01_d49d9bcb"
+                },
+                "joints": {
+                    "drawer_e26e26471f6713f9d65d8c90f140b484_1_1_0_joint_0": "Drawer_cc86269e_joint"
+                },
+                "sites": {
+                    "drawer_e26e26471f6713f9d65d8c90f140b484_1_1_0_Mesh01925e1a1eReceptacle0_0": "Drawer_cc86269e_Mesh_01_925e1a1e_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cabinet_dfd4de0f78e2350380f7ca95ba46cd45_1_0_0": {
+            "hash_name": "cabinet_dfd4de0f78e2350380f7ca95ba46cd45_1_0_0",
+            "asset_id": "Cabinet_2c2da825",
+            "object_id": "Cabinet_2c2da825_36",
+            "category": "Cabinet",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cabinet_dfd4de0f78e2350380f7ca95ba46cd45_1_0_0": "Cabinet_2c2da825",
+                    "cabinet_dfd4de0f78e2350380f7ca95ba46cd45_1_1_0": "Cabinet_2c2da825_Mesh_7a4c5262",
+                    "cabinet_dfd4de0f78e2350380f7ca95ba46cd45_1_2_0": "Cabinet_2c2da825_handle_1_305mm_e24b66a8"
+                },
+                "joints": {
+                    "cabinet_dfd4de0f78e2350380f7ca95ba46cd45_1_1_0_joint_0": "Cabinet_2c2da825_joint"
+                },
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "mesh_76b9fe5256d93a9a52ff395d7f5691d7_1_0_0": {
+            "hash_name": "mesh_76b9fe5256d93a9a52ff395d7f5691d7_1_0_0",
+            "asset_id": "mesh_dfebc5a8",
+            "object_id": "mesh_dfebc5a8_37",
+            "category": "mesh_dfebc5a8",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "mesh_76b9fe5256d93a9a52ff395d7f5691d7_1_0_0": "mesh_dfebc5a8",
+                    "mesh_76b9fe5256d93a9a52ff395d7f5691d7_1_1_0": "mesh_dfebc5a8_mesh_dfebc5a8"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "mesh_f3e6e513ae71e0a2306039ea63444575_1_0_0": {
+            "hash_name": "mesh_f3e6e513ae71e0a2306039ea63444575_1_0_0",
+            "asset_id": "mesh_32d4b1c5",
+            "object_id": "mesh_32d4b1c5_38",
+            "category": "mesh_32d4b1c5",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "mesh_f3e6e513ae71e0a2306039ea63444575_1_0_0": "mesh_32d4b1c5",
+                    "mesh_f3e6e513ae71e0a2306039ea63444575_1_1_0": "mesh_32d4b1c5_mesh_32d4b1c5"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "mesh_5942f85b78007e1cfde319210fcde48a_1_0_0": {
+            "hash_name": "mesh_5942f85b78007e1cfde319210fcde48a_1_0_0",
+            "asset_id": "Mesh_06c19f24",
+            "object_id": "Mesh_06c19f24_39",
+            "category": "Mesh_06c19f24",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "mesh_5942f85b78007e1cfde319210fcde48a_1_0_0": "Mesh_06c19f24",
+                    "mesh_5942f85b78007e1cfde319210fcde48a_1_1_0": "Mesh_06c19f24_Mesh_06c19f24"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "windowframe_186a6af225e223967a3c02e920a0ab5f_1_0_0": {
+            "hash_name": "windowframe_186a6af225e223967a3c02e920a0ab5f_1_0_0",
+            "asset_id": "WindowFrame_5a934301",
+            "object_id": "WindowFrame_5a934301_40",
+            "category": "WindowFrame_5a934301",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "windowframe_186a6af225e223967a3c02e920a0ab5f_1_0_0": "WindowFrame_5a934301",
+                    "windowframe_186a6af225e223967a3c02e920a0ab5f_1_1_0": "WindowFrame_5a934301_WindowPanels_042e660f",
+                    "windowframe_186a6af225e223967a3c02e920a0ab5f_1_2_0": "WindowFrame_5a934301_WindowFrame_5a934301"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_51e97c9197cdbea4380e3a14638ee74c_1_0_0": {
+            "hash_name": "cube_51e97c9197cdbea4380e3a14638ee74c_1_0_0",
+            "asset_id": "Cube_684_ece45d81",
+            "object_id": "Cube_684_ece45d81_41",
+            "category": "Cube_684_ece45d81",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_51e97c9197cdbea4380e3a14638ee74c_1_0_0": "Cube_684_ece45d81",
+                    "cube_51e97c9197cdbea4380e3a14638ee74c_1_1_0": "Cube_684_ece45d81_Cube.684_ece45d81"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "curtains_fe15ba8525b9f7fd036f402774db732c_1_0_0": {
+            "hash_name": "curtains_fe15ba8525b9f7fd036f402774db732c_1_0_0",
+            "asset_id": "Curtains_da5f6eb5",
+            "object_id": "Curtains_da5f6eb5_42",
+            "category": "Curtains_da5f6eb5",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "curtains_fe15ba8525b9f7fd036f402774db732c_1_0_0": "Curtains_da5f6eb5",
+                    "curtains_fe15ba8525b9f7fd036f402774db732c_1_1_0": "Curtains_da5f6eb5_Cube.684_ece45d81"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "window_1b5cf97a5db83a00509bc9b6f3d0eb75_1_0_0": {
+            "hash_name": "window_1b5cf97a5db83a00509bc9b6f3d0eb75_1_0_0",
+            "asset_id": "Window_ecd44f98",
+            "object_id": "Window_ecd44f98_43",
+            "category": "Window_ecd44f98",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "window_1b5cf97a5db83a00509bc9b6f3d0eb75_1_0_0": "Window_ecd44f98",
+                    "window_1b5cf97a5db83a00509bc9b6f3d0eb75_1_1_0": "Window_ecd44f98_WindowPanels_042e660f",
+                    "window_1b5cf97a5db83a00509bc9b6f3d0eb75_1_2_0": "Window_ecd44f98_WindowFrame_5a934301"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "mesh_196af524c522154a556643dc019bfe63_1_0_0": {
+            "hash_name": "mesh_196af524c522154a556643dc019bfe63_1_0_0",
+            "asset_id": "Mesh_911ad0a5",
+            "object_id": "Mesh_911ad0a5_44",
+            "category": "Mesh_911ad0a5",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "mesh_196af524c522154a556643dc019bfe63_1_0_0": "Mesh_911ad0a5",
+                    "mesh_196af524c522154a556643dc019bfe63_1_1_0": "Mesh_911ad0a5_Mesh_911ad0a5"
+                },
+                "joints": {},
+                "sites": {
+                    "mesh_196af524c522154a556643dc019bfe63_1_1_0_Receptacle0_0": "Mesh_911ad0a5_Mesh_911ad0a5_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "mesh_b10e3f252cb7409c88554faa9dee403a_1_0_0": {
+            "hash_name": "mesh_b10e3f252cb7409c88554faa9dee403a_1_0_0",
+            "asset_id": "Mesh_a77ea778",
+            "object_id": "Mesh_a77ea778_45",
+            "category": "Mesh_a77ea778",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "mesh_b10e3f252cb7409c88554faa9dee403a_1_0_0": "Mesh_a77ea778",
+                    "mesh_b10e3f252cb7409c88554faa9dee403a_1_1_0": "Mesh_a77ea778_Mesh_a77ea778"
+                },
+                "joints": {},
+                "sites": {
+                    "mesh_b10e3f252cb7409c88554faa9dee403a_1_1_0_Receptacle0_0": "Mesh_a77ea778_Mesh_a77ea778_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "mesh_58ab555223b5882c343ea79e9c9dd93d_1_0_0": {
+            "hash_name": "mesh_58ab555223b5882c343ea79e9c9dd93d_1_0_0",
+            "asset_id": "Mesh_13a87f88",
+            "object_id": "Mesh_13a87f88_46",
+            "category": "Mesh_13a87f88",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "mesh_58ab555223b5882c343ea79e9c9dd93d_1_0_0": "Mesh_13a87f88",
+                    "mesh_58ab555223b5882c343ea79e9c9dd93d_1_1_0": "Mesh_13a87f88_Mesh_13a87f88"
+                },
+                "joints": {},
+                "sites": {
+                    "mesh_58ab555223b5882c343ea79e9c9dd93d_1_1_0_Receptacle0_0": "Mesh_13a87f88_Mesh_13a87f88_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "mesh_35648fa4a7e0585f9dca9246ceca1424_1_0_0": {
+            "hash_name": "mesh_35648fa4a7e0585f9dca9246ceca1424_1_0_0",
+            "asset_id": "Mesh_9c18d27b",
+            "object_id": "Mesh_9c18d27b_47",
+            "category": "Mesh_9c18d27b",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "mesh_35648fa4a7e0585f9dca9246ceca1424_1_0_0": "Mesh_9c18d27b",
+                    "mesh_35648fa4a7e0585f9dca9246ceca1424_1_1_0": "Mesh_9c18d27b_Mesh_9c18d27b"
+                },
+                "joints": {},
+                "sites": {
+                    "mesh_35648fa4a7e0585f9dca9246ceca1424_1_1_0_Receptacle0_0": "Mesh_9c18d27b_Mesh_9c18d27b_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "sink_733ea5f40746f5ccf093b4f8e27fcdda_1_0_0": {
+            "hash_name": "sink_733ea5f40746f5ccf093b4f8e27fcdda_1_0_0",
+            "asset_id": "Sink_40b659c7",
+            "object_id": "Sink_40b659c7_48",
+            "category": "Sink_40b659c7",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "sink_733ea5f40746f5ccf093b4f8e27fcdda_1_0_0": "Sink_40b659c7",
+                    "sink_733ea5f40746f5ccf093b4f8e27fcdda_1_1_0": "Sink_40b659c7_Mesh_06c19f24"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "floor_9174562a933dc5b187b3963f67b7f355_1_0_0": {
+            "hash_name": "floor_9174562a933dc5b187b3963f67b7f355_1_0_0",
+            "asset_id": "Floor_aebdc304",
+            "object_id": "Floor_aebdc304_49",
+            "category": "Floor_aebdc304",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "floor_9174562a933dc5b187b3963f67b7f355_1_0_0": "Floor_aebdc304",
+                    "floor_9174562a933dc5b187b3963f67b7f355_1_1_0": "Floor_aebdc304_mesh_32d4b1c5"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "faucet_60974edc3b7c8720d3b3b1b3d94230ac_1_0_0": {
+            "hash_name": "faucet_60974edc3b7c8720d3b3b1b3d94230ac_1_0_0",
+            "asset_id": "Faucet_3c085eb5",
+            "object_id": "Faucet_3c085eb5_50",
+            "category": "Faucet_3c085eb5",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "faucet_60974edc3b7c8720d3b3b1b3d94230ac_1_0_0": "Faucet_3c085eb5",
+                    "faucet_60974edc3b7c8720d3b3b1b3d94230ac_1_1_0": "Faucet_3c085eb5_mesh_dfebc5a8"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_a729d06ed54e6c40581d3eec8b6831b2_1_0_0": {
+            "hash_name": "cube_a729d06ed54e6c40581d3eec8b6831b2_1_0_0",
+            "asset_id": "Cube_662_030a0e84",
+            "object_id": "Cube_662_030a0e84_51",
+            "category": "Cube_662_030a0e84",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_a729d06ed54e6c40581d3eec8b6831b2_1_0_0": "Cube_662_030a0e84",
+                    "cube_a729d06ed54e6c40581d3eec8b6831b2_1_1_0": "Cube_662_030a0e84_Cube.662_030a0e84"
+                },
+                "joints": {},
+                "sites": {
+                    "cube_a729d06ed54e6c40581d3eec8b6831b2_1_1_0_Cube.662030a0e84Receptacle0_0": "Cube_662_030a0e84_Cube.662_030a0e84_Receptacle_0",
+                    "cube_a729d06ed54e6c40581d3eec8b6831b2_1_1_0_Cube.662030a0e84Receptacle1_1": "Cube_662_030a0e84_Cube.662_030a0e84_Receptacle_1",
+                    "cube_a729d06ed54e6c40581d3eec8b6831b2_1_1_0_Cube.662030a0e84Receptacle2_2": "Cube_662_030a0e84_Cube.662_030a0e84_Receptacle_2"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_5dfae127714e4c0b215b7525f7bfd876_1_0_0": {
+            "hash_name": "cube_5dfae127714e4c0b215b7525f7bfd876_1_0_0",
+            "asset_id": "Cube_688_a82f0198",
+            "object_id": "Cube_688_a82f0198_52",
+            "category": "Cube_688_a82f0198",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_5dfae127714e4c0b215b7525f7bfd876_1_0_0": "Cube_688_a82f0198",
+                    "cube_5dfae127714e4c0b215b7525f7bfd876_1_1_0": "Cube_688_a82f0198_Cube.688_a82f0198"
+                },
+                "joints": {},
+                "sites": {
+                    "cube_5dfae127714e4c0b215b7525f7bfd876_1_1_0_Cube.688a82f0198Receptacle0_0": "Cube_688_a82f0198_Cube.688_a82f0198_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_c8c429a043603f8d05d3f2ca1a0e4c71_1_0_0": {
+            "hash_name": "cube_c8c429a043603f8d05d3f2ca1a0e4c71_1_0_0",
+            "asset_id": "Cube_660_143abc9a",
+            "object_id": "Cube_660_143abc9a_53",
+            "category": "Cube_660_143abc9a",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_c8c429a043603f8d05d3f2ca1a0e4c71_1_0_0": "Cube_660_143abc9a",
+                    "cube_c8c429a043603f8d05d3f2ca1a0e4c71_1_1_0": "Cube_660_143abc9a_Cube.660_143abc9a"
+                },
+                "joints": {},
+                "sites": {
+                    "cube_c8c429a043603f8d05d3f2ca1a0e4c71_1_1_0_Cube.660143abc9aReceptacle0_0": "Cube_660_143abc9a_Cube.660_143abc9a_Receptacle_0",
+                    "cube_c8c429a043603f8d05d3f2ca1a0e4c71_1_1_0_Cube.660143abc9aReceptacle1_1": "Cube_660_143abc9a_Cube.660_143abc9a_Receptacle_1"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_9765dba97edc794ee00fe3c0c6f52c58_1_0_0": {
+            "hash_name": "cube_9765dba97edc794ee00fe3c0c6f52c58_1_0_0",
+            "asset_id": "Cube_668_0baddea2",
+            "object_id": "Cube_668_0baddea2_54",
+            "category": "Cube_668_0baddea2",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_9765dba97edc794ee00fe3c0c6f52c58_1_0_0": "Cube_668_0baddea2",
+                    "cube_9765dba97edc794ee00fe3c0c6f52c58_1_1_0": "Cube_668_0baddea2_Cube.668_0baddea2"
+                },
+                "joints": {},
+                "sites": {
+                    "cube_9765dba97edc794ee00fe3c0c6f52c58_1_1_0_Cube.6680baddea2Receptacle0_0": "Cube_668_0baddea2_Cube.668_0baddea2_Receptacle_0",
+                    "cube_9765dba97edc794ee00fe3c0c6f52c58_1_1_0_Cube.6680baddea2Receptacle1_1": "Cube_668_0baddea2_Cube.668_0baddea2_Receptacle_1",
+                    "cube_9765dba97edc794ee00fe3c0c6f52c58_1_1_0_Cube.6680baddea2Receptacle2_2": "Cube_668_0baddea2_Cube.668_0baddea2_Receptacle_2",
+                    "cube_9765dba97edc794ee00fe3c0c6f52c58_1_1_0_Cube.6680baddea2Receptacle3_3": "Cube_668_0baddea2_Cube.668_0baddea2_Receptacle_3",
+                    "cube_9765dba97edc794ee00fe3c0c6f52c58_1_1_0_Cube.6680baddea2Receptacle4_4": "Cube_668_0baddea2_Cube.668_0baddea2_Receptacle_4",
+                    "cube_9765dba97edc794ee00fe3c0c6f52c58_1_1_0_Cube.6680baddea2Receptacle5_5": "Cube_668_0baddea2_Cube.668_0baddea2_Receptacle_5",
+                    "cube_9765dba97edc794ee00fe3c0c6f52c58_1_1_0_Cube.6680baddea2Receptacle6_6": "Cube_668_0baddea2_Cube.668_0baddea2_Receptacle_6"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_7dc312adf7d84e4066e6188cba1130d9_1_0_0": {
+            "hash_name": "cube_7dc312adf7d84e4066e6188cba1130d9_1_0_0",
+            "asset_id": "Cube_681_49e754fc",
+            "object_id": "Cube_681_49e754fc_55",
+            "category": "Cube_681_49e754fc",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_7dc312adf7d84e4066e6188cba1130d9_1_0_0": "Cube_681_49e754fc",
+                    "cube_7dc312adf7d84e4066e6188cba1130d9_1_1_0": "Cube_681_49e754fc_Cube.681_49e754fc"
+                },
+                "joints": {},
+                "sites": {
+                    "cube_7dc312adf7d84e4066e6188cba1130d9_1_1_0_Cube.68149e754fcReceptacle0_0": "Cube_681_49e754fc_Cube.681_49e754fc_Receptacle_0",
+                    "cube_7dc312adf7d84e4066e6188cba1130d9_1_1_0_Cube.68149e754fcReceptacle1_1": "Cube_681_49e754fc_Cube.681_49e754fc_Receptacle_1"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_08251807dcbea4b987251f799e6c9ee3_1_0_0": {
+            "hash_name": "cube_08251807dcbea4b987251f799e6c9ee3_1_0_0",
+            "asset_id": "Cube_696_2816be6d",
+            "object_id": "Cube_696_2816be6d_56",
+            "category": "Cube_696_2816be6d",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_08251807dcbea4b987251f799e6c9ee3_1_0_0": "Cube_696_2816be6d",
+                    "cube_08251807dcbea4b987251f799e6c9ee3_1_1_0": "Cube_696_2816be6d_Cube.696_2816be6d"
+                },
+                "joints": {},
+                "sites": {
+                    "cube_08251807dcbea4b987251f799e6c9ee3_1_1_0_Cube.6962816be6dReceptacle0_0": "Cube_696_2816be6d_Cube.696_2816be6d_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_b6b027f9340648cd4152e90b3fc6c125_1_0_0": {
+            "hash_name": "cube_b6b027f9340648cd4152e90b3fc6c125_1_0_0",
+            "asset_id": "Cube_701_f46d68e9",
+            "object_id": "Cube_701_f46d68e9_57",
+            "category": "Cube_701_f46d68e9",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_b6b027f9340648cd4152e90b3fc6c125_1_0_0": "Cube_701_f46d68e9",
+                    "cube_b6b027f9340648cd4152e90b3fc6c125_1_1_0": "Cube_701_f46d68e9_Cube.701_f46d68e9"
+                },
+                "joints": {},
+                "sites": {
+                    "cube_b6b027f9340648cd4152e90b3fc6c125_1_1_0_Cube.701f46d68e9Receptacle0_0": "Cube_701_f46d68e9_Cube.701_f46d68e9_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_05649a5ab84711f2eaec9d8761003130_1_0_0": {
+            "hash_name": "cube_05649a5ab84711f2eaec9d8761003130_1_0_0",
+            "asset_id": "Cube_695_a6cfd7af",
+            "object_id": "Cube_695_a6cfd7af_58",
+            "category": "Cube_695_a6cfd7af",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_05649a5ab84711f2eaec9d8761003130_1_0_0": "Cube_695_a6cfd7af",
+                    "cube_05649a5ab84711f2eaec9d8761003130_1_1_0": "Cube_695_a6cfd7af_Cube.695_a6cfd7af"
+                },
+                "joints": {},
+                "sites": {
+                    "cube_05649a5ab84711f2eaec9d8761003130_1_1_0_Cube.695a6cfd7afReceptacle0_0": "Cube_695_a6cfd7af_Cube.695_a6cfd7af_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_f12180a611cb09b63c7b621806688d71_1_0_0": {
+            "hash_name": "cube_f12180a611cb09b63c7b621806688d71_1_0_0",
+            "asset_id": "Cube_689_5d0e12fc",
+            "object_id": "Cube_689_5d0e12fc_59",
+            "category": "Cube_689_5d0e12fc",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_f12180a611cb09b63c7b621806688d71_1_0_0": "Cube_689_5d0e12fc",
+                    "cube_f12180a611cb09b63c7b621806688d71_1_1_0": "Cube_689_5d0e12fc_Cube.689_5d0e12fc"
+                },
+                "joints": {},
+                "sites": {
+                    "cube_f12180a611cb09b63c7b621806688d71_1_1_0_Cube.6895d0e12fcReceptacle0_0": "Cube_689_5d0e12fc_Cube.689_5d0e12fc_Receptacle_0"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_d02c171fa45a7b5129b517d11c928723_1_0_0": {
+            "hash_name": "cube_d02c171fa45a7b5129b517d11c928723_1_0_0",
+            "asset_id": "Cube_710_b23b98b3",
+            "object_id": "Cube_710_b23b98b3_60",
+            "category": "Cube_710_b23b98b3",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_d02c171fa45a7b5129b517d11c928723_1_0_0": "Cube_710_b23b98b3",
+                    "cube_d02c171fa45a7b5129b517d11c928723_1_1_0": "Cube_710_b23b98b3_Cube.710_b23b98b3"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_1a34ad20ac38852117129116661e0985_1_0_0": {
+            "hash_name": "cube_1a34ad20ac38852117129116661e0985_1_0_0",
+            "asset_id": "Cube_704_5d20012d",
+            "object_id": "Cube_704_5d20012d_61",
+            "category": "Cube_704_5d20012d",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_1a34ad20ac38852117129116661e0985_1_0_0": "Cube_704_5d20012d",
+                    "cube_1a34ad20ac38852117129116661e0985_1_1_0": "Cube_704_5d20012d_Cube.704_5d20012d"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_a41c1df141eac396025414cac5b7278c_1_0_0": {
+            "hash_name": "cube_a41c1df141eac396025414cac5b7278c_1_0_0",
+            "asset_id": "Cube_705_2edb659b",
+            "object_id": "Cube_705_2edb659b_62",
+            "category": "Cube_705_2edb659b",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_a41c1df141eac396025414cac5b7278c_1_0_0": "Cube_705_2edb659b",
+                    "cube_a41c1df141eac396025414cac5b7278c_1_1_0": "Cube_705_2edb659b_Cube.705_2edb659b"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "mesh_66105fe4c7d1b3c3fa1b451731cd4060_1_0_0": {
+            "hash_name": "mesh_66105fe4c7d1b3c3fa1b451731cd4060_1_0_0",
+            "asset_id": "Mesh_30b925e6",
+            "object_id": "Mesh_30b925e6_63",
+            "category": "Mesh_30b925e6",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "mesh_66105fe4c7d1b3c3fa1b451731cd4060_1_0_0": "Mesh_30b925e6",
+                    "mesh_66105fe4c7d1b3c3fa1b451731cd4060_1_1_0": "Mesh_30b925e6_Mesh_30b925e6"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "bowl_0ce4eb0ab6b2eafccea3f61c858071ef_1_0_0": {
+            "hash_name": "bowl_0ce4eb0ab6b2eafccea3f61c858071ef_1_0_0",
+            "asset_id": "Bowl_25515493",
+            "object_id": "Bowl_25515493_64",
+            "category": "Bowl_25515493",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "bowl_0ce4eb0ab6b2eafccea3f61c858071ef_1_0_0": "Bowl_25515493",
+                    "bowl_0ce4eb0ab6b2eafccea3f61c858071ef_1_1_0": "Bowl_25515493_Bowl_25515493"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "bowl_e8b80c888394c04b69fa093400a214f7_1_0_0": {
+            "hash_name": "bowl_e8b80c888394c04b69fa093400a214f7_1_0_0",
+            "asset_id": "Bowl_872aea21",
+            "object_id": "Bowl_872aea21_65",
+            "category": "Bowl_872aea21",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "bowl_e8b80c888394c04b69fa093400a214f7_1_0_0": "Bowl_872aea21",
+                    "bowl_e8b80c888394c04b69fa093400a214f7_1_1_0": "Bowl_872aea21_Bowl_872aea21"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "walls_f4f49debe846e7de9fb5d4bae274d6d9_1_0_0": {
+            "hash_name": "walls_f4f49debe846e7de9fb5d4bae274d6d9_1_0_0",
+            "asset_id": "Walls_9835bdbd",
+            "object_id": "Walls_9835bdbd_66",
+            "category": "Walls_9835bdbd",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "walls_f4f49debe846e7de9fb5d4bae274d6d9_1_0_0": "Walls_9835bdbd",
+                    "walls_f4f49debe846e7de9fb5d4bae274d6d9_1_1_0": "Walls_9835bdbd_Walls_9835bdbd"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_4a25a3ddc42cd4ade99fc164376f737b_1_0_0": {
+            "hash_name": "cube_4a25a3ddc42cd4ade99fc164376f737b_1_0_0",
+            "asset_id": "Cube_652_26c923c5",
+            "object_id": "Cube_652_26c923c5_67",
+            "category": "Cube_652_26c923c5",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_4a25a3ddc42cd4ade99fc164376f737b_1_0_0": "Cube_652_26c923c5",
+                    "cube_4a25a3ddc42cd4ade99fc164376f737b_1_1_0": "Cube_652_26c923c5_Cube.652_26c923c5"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_4fda659f51ff4bb6d31329cef9f1053a_1_0_0": {
+            "hash_name": "cube_4fda659f51ff4bb6d31329cef9f1053a_1_0_0",
+            "asset_id": "Cube_669_6fa2cdf2",
+            "object_id": "Cube_669_6fa2cdf2_68",
+            "category": "Cube_669_6fa2cdf2",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_4fda659f51ff4bb6d31329cef9f1053a_1_0_0": "Cube_669_6fa2cdf2",
+                    "cube_4fda659f51ff4bb6d31329cef9f1053a_1_1_0": "Cube_669_6fa2cdf2_Cube.669_6fa2cdf2"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_6a56c99cfaf4a5a759b0b2cdce6314de_1_0_0": {
+            "hash_name": "cube_6a56c99cfaf4a5a759b0b2cdce6314de_1_0_0",
+            "asset_id": "Cube_685_e97f6207",
+            "object_id": "Cube_685_e97f6207_69",
+            "category": "Cube_685_e97f6207",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_6a56c99cfaf4a5a759b0b2cdce6314de_1_0_0": "Cube_685_e97f6207",
+                    "cube_6a56c99cfaf4a5a759b0b2cdce6314de_1_1_0": "Cube_685_e97f6207_Cube.685_e97f6207"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "ceiling_cee88564d37f7b512a5318c1ea48e9df_1_0_0": {
+            "hash_name": "ceiling_cee88564d37f7b512a5318c1ea48e9df_1_0_0",
+            "asset_id": "Ceiling_df45a687",
+            "object_id": "Ceiling_df45a687_70",
+            "category": "Ceiling_df45a687",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "ceiling_cee88564d37f7b512a5318c1ea48e9df_1_0_0": "Ceiling_df45a687",
+                    "ceiling_cee88564d37f7b512a5318c1ea48e9df_1_1_0": "Ceiling_df45a687_Ceiling_df45a687"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_28bb627bc9e066517f3364bc0f231df9_1_0_0": {
+            "hash_name": "cube_28bb627bc9e066517f3364bc0f231df9_1_0_0",
+            "asset_id": "Cube_690_5eeacdcb",
+            "object_id": "Cube_690_5eeacdcb_71",
+            "category": "Cube_690_5eeacdcb",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_28bb627bc9e066517f3364bc0f231df9_1_0_0": "Cube_690_5eeacdcb",
+                    "cube_28bb627bc9e066517f3364bc0f231df9_1_1_0": "Cube_690_5eeacdcb_Cube.690_5eeacdcb"
+                },
+                "joints": {},
+                "sites": {
+                    "cube_28bb627bc9e066517f3364bc0f231df9_1_1_0_Cube.6905eeacdcbReceptacle0_0": "Cube_690_5eeacdcb_Cube.690_5eeacdcb_Receptacle_0",
+                    "cube_28bb627bc9e066517f3364bc0f231df9_1_1_0_Cube.6905eeacdcbReceptacle1_1": "Cube_690_5eeacdcb_Cube.690_5eeacdcb_Receptacle_1",
+                    "cube_28bb627bc9e066517f3364bc0f231df9_1_1_0_Cube.6905eeacdcbReceptacle2_2": "Cube_690_5eeacdcb_Cube.690_5eeacdcb_Receptacle_2",
+                    "cube_28bb627bc9e066517f3364bc0f231df9_1_1_0_Cube.6905eeacdcbReceptacle3_3": "Cube_690_5eeacdcb_Cube.690_5eeacdcb_Receptacle_3",
+                    "cube_28bb627bc9e066517f3364bc0f231df9_1_1_0_Cube.6905eeacdcbReceptacle4_4": "Cube_690_5eeacdcb_Cube.690_5eeacdcb_Receptacle_4",
+                    "cube_28bb627bc9e066517f3364bc0f231df9_1_1_0_Cube.6905eeacdcbReceptacle5_5": "Cube_690_5eeacdcb_Cube.690_5eeacdcb_Receptacle_5",
+                    "cube_28bb627bc9e066517f3364bc0f231df9_1_1_0_Cube.6905eeacdcbReceptacle6_6": "Cube_690_5eeacdcb_Cube.690_5eeacdcb_Receptacle_6",
+                    "cube_28bb627bc9e066517f3364bc0f231df9_1_1_0_Cube.6905eeacdcbReceptacle7_7": "Cube_690_5eeacdcb_Cube.690_5eeacdcb_Receptacle_7"
+                }
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_e7dae2d990b3c635488e257f071d245e_1_0_0": {
+            "hash_name": "cube_e7dae2d990b3c635488e257f071d245e_1_0_0",
+            "asset_id": "Cube_711_e31b9fcf",
+            "object_id": "Cube_711_e31b9fcf_72",
+            "category": "Cube_711_e31b9fcf",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_e7dae2d990b3c635488e257f071d245e_1_0_0": "Cube_711_e31b9fcf",
+                    "cube_e7dae2d990b3c635488e257f071d245e_1_1_0": "Cube_711_e31b9fcf_Cube.711_e31b9fcf"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_cd39f39bd20b2274e6dbe4ee504b128a_1_0_0": {
+            "hash_name": "cube_cd39f39bd20b2274e6dbe4ee504b128a_1_0_0",
+            "asset_id": "Cube_718_dfd4cff5",
+            "object_id": "Cube_718_dfd4cff5_73",
+            "category": "Cube_718_dfd4cff5",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_cd39f39bd20b2274e6dbe4ee504b128a_1_0_0": "Cube_718_dfd4cff5",
+                    "cube_cd39f39bd20b2274e6dbe4ee504b128a_1_1_0": "Cube_718_dfd4cff5_Cube.718_dfd4cff5"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_7cb1ba90db786a5e583159f55974b7a8_1_0_0": {
+            "hash_name": "cube_7cb1ba90db786a5e583159f55974b7a8_1_0_0",
+            "asset_id": "Cube_719_63d110e6",
+            "object_id": "Cube_719_63d110e6_74",
+            "category": "Cube_719_63d110e6",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_7cb1ba90db786a5e583159f55974b7a8_1_0_0": "Cube_719_63d110e6",
+                    "cube_7cb1ba90db786a5e583159f55974b7a8_1_1_0": "Cube_719_63d110e6_Cube.719_63d110e6"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_97aa5cb3048762d0523da75c868b3229_1_0_0": {
+            "hash_name": "cube_97aa5cb3048762d0523da75c868b3229_1_0_0",
+            "asset_id": "Cube_722_ae442376",
+            "object_id": "Cube_722_ae442376_75",
+            "category": "Cube_722_ae442376",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_97aa5cb3048762d0523da75c868b3229_1_0_0": "Cube_722_ae442376",
+                    "cube_97aa5cb3048762d0523da75c868b3229_1_1_0": "Cube_722_ae442376_Cube.722_ae442376"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "cube_c7350cad449e31d5424240caf75d1ac8_1_0_0": {
+            "hash_name": "cube_c7350cad449e31d5424240caf75d1ac8_1_0_0",
+            "asset_id": "Cube_723_a4a6d4c1",
+            "object_id": "Cube_723_a4a6d4c1_76",
+            "category": "Cube_723_a4a6d4c1",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "cube_c7350cad449e31d5424240caf75d1ac8_1_0_0": "Cube_723_a4a6d4c1",
+                    "cube_c7350cad449e31d5424240caf75d1ac8_1_1_0": "Cube_723_a4a6d4c1_Cube.723_a4a6d4c1"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "vase_4d561f4b12c6b8be232977cd991dae49_1_0_0": {
+            "hash_name": "vase_4d561f4b12c6b8be232977cd991dae49_1_0_0",
+            "asset_id": "Vase_c027766f",
+            "object_id": "Vase_c027766f_77",
+            "category": "Vase_c027766f",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "vase_4d561f4b12c6b8be232977cd991dae49_1_0_0": "Vase_c027766f",
+                    "vase_4d561f4b12c6b8be232977cd991dae49_1_1_0": "Vase_c027766f_Vase_c027766f"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "pitcher_83160d969bdebd879fc74b362e8ce62f_1_0_0": {
+            "hash_name": "pitcher_83160d969bdebd879fc74b362e8ce62f_1_0_0",
+            "asset_id": "Pitcher_23c3e474",
+            "object_id": "Pitcher_23c3e474_78",
+            "category": "Pitcher_23c3e474",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "pitcher_83160d969bdebd879fc74b362e8ce62f_1_0_0": "Pitcher_23c3e474",
+                    "pitcher_83160d969bdebd879fc74b362e8ce62f_1_1_0": "Pitcher_23c3e474_Pitcher_23c3e474"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "pitcher_c40a5020dc0d5561409097b3979389a8_1_0_0": {
+            "hash_name": "pitcher_c40a5020dc0d5561409097b3979389a8_1_0_0",
+            "asset_id": "Pitcher_45751625",
+            "object_id": "Pitcher_45751625_79",
+            "category": "Pitcher_45751625",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "pitcher_c40a5020dc0d5561409097b3979389a8_1_0_0": "Pitcher_45751625",
+                    "pitcher_c40a5020dc0d5561409097b3979389a8_1_1_0": "Pitcher_45751625_Pitcher_45751625"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "vase_2bb999b3de24ff0c9054c1cabb234593_1_0_0": {
+            "hash_name": "vase_2bb999b3de24ff0c9054c1cabb234593_1_0_0",
+            "asset_id": "Vase_fe9d97ef",
+            "object_id": "Vase_fe9d97ef_80",
+            "category": "Vase_fe9d97ef",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "vase_2bb999b3de24ff0c9054c1cabb234593_1_0_0": "Vase_fe9d97ef",
+                    "vase_2bb999b3de24ff0c9054c1cabb234593_1_1_0": "Vase_fe9d97ef_Vase_fe9d97ef"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "vase_54fa578e3a1bfc0883433375299cf981_1_0_0": {
+            "hash_name": "vase_54fa578e3a1bfc0883433375299cf981_1_0_0",
+            "asset_id": "Vase_d3096ee7",
+            "object_id": "Vase_d3096ee7_81",
+            "category": "Vase_d3096ee7",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "vase_54fa578e3a1bfc0883433375299cf981_1_0_0": "Vase_d3096ee7",
+                    "vase_54fa578e3a1bfc0883433375299cf981_1_1_0": "Vase_d3096ee7_Vase_d3096ee7"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "vase_078b34ec9f7d0dcf99c3f2bce68d573e_1_0_0": {
+            "hash_name": "vase_078b34ec9f7d0dcf99c3f2bce68d573e_1_0_0",
+            "asset_id": "Vase_a86a1e73",
+            "object_id": "Vase_a86a1e73_82",
+            "category": "Vase_a86a1e73",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "vase_078b34ec9f7d0dcf99c3f2bce68d573e_1_0_0": "Vase_a86a1e73",
+                    "vase_078b34ec9f7d0dcf99c3f2bce68d573e_1_1_0": "Vase_a86a1e73_Vase_a86a1e73"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "vase_f1de614daea42fdd96713fdbc2148147_1_0_0": {
+            "hash_name": "vase_f1de614daea42fdd96713fdbc2148147_1_0_0",
+            "asset_id": "Vase_93600670",
+            "object_id": "Vase_93600670_83",
+            "category": "Vase_93600670",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "vase_f1de614daea42fdd96713fdbc2148147_1_0_0": "Vase_93600670",
+                    "vase_f1de614daea42fdd96713fdbc2148147_1_1_0": "Vase_93600670_Vase_93600670"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "pitcher_9bff2688bc41d52a4eb7ac7501c465ed_1_0_0": {
+            "hash_name": "pitcher_9bff2688bc41d52a4eb7ac7501c465ed_1_0_0",
+            "asset_id": "Pitcher_cf4a179e",
+            "object_id": "Pitcher_cf4a179e_84",
+            "category": "Pitcher_cf4a179e",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "pitcher_9bff2688bc41d52a4eb7ac7501c465ed_1_0_0": "Pitcher_cf4a179e",
+                    "pitcher_9bff2688bc41d52a4eb7ac7501c465ed_1_1_0": "Pitcher_cf4a179e_Pitcher_cf4a179e"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "platestack_146511d9a0b684d59d44b76d68a857fe_1_0_0": {
+            "hash_name": "platestack_146511d9a0b684d59d44b76d68a857fe_1_0_0",
+            "asset_id": "PlateStack_adfa9871",
+            "object_id": "PlateStack_adfa9871_85",
+            "category": "PlateStack_adfa9871",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "platestack_146511d9a0b684d59d44b76d68a857fe_1_0_0": "PlateStack_adfa9871",
+                    "platestack_146511d9a0b684d59d44b76d68a857fe_1_1_0": "PlateStack_adfa9871_PlateStack_adfa9871"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "platestack_8c58fa716b1e2935ed9dc482807c13a1_1_0_0": {
+            "hash_name": "platestack_8c58fa716b1e2935ed9dc482807c13a1_1_0_0",
+            "asset_id": "PlateStack_cb93723e",
+            "object_id": "PlateStack_cb93723e_86",
+            "category": "PlateStack_cb93723e",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "platestack_8c58fa716b1e2935ed9dc482807c13a1_1_0_0": "PlateStack_cb93723e",
+                    "platestack_8c58fa716b1e2935ed9dc482807c13a1_1_1_0": "PlateStack_cb93723e_PlateStack_cb93723e"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "decals_3314312e1794433c451d167c0ecb892a_1_0_0": {
+            "hash_name": "decals_3314312e1794433c451d167c0ecb892a_1_0_0",
+            "asset_id": "Decals_030_91421354",
+            "object_id": "Decals_030_91421354_87",
+            "category": "Decals_030_91421354",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "decals_3314312e1794433c451d167c0ecb892a_1_0_0": "Decals_030_91421354",
+                    "decals_3314312e1794433c451d167c0ecb892a_1_1_0": "Decals_030_91421354_Decals.030_91421354"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "ladle_6059410024db04e941a17097acc423ae_1_0_0": {
+            "hash_name": "ladle_6059410024db04e941a17097acc423ae_1_0_0",
+            "asset_id": "Ladle_bd43260d",
+            "object_id": "Ladle_bd43260d_88",
+            "category": "Ladle_bd43260d",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "ladle_6059410024db04e941a17097acc423ae_1_0_0": "Ladle_bd43260d",
+                    "ladle_6059410024db04e941a17097acc423ae_1_1_0": "Ladle_bd43260d_Ladle_bd43260d"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "ladle_bd360280cc7e3c722587cf4c64b96cad_1_0_0": {
+            "hash_name": "ladle_bd360280cc7e3c722587cf4c64b96cad_1_0_0",
+            "asset_id": "Ladle_e27e5849",
+            "object_id": "Ladle_e27e5849_89",
+            "category": "Ladle_e27e5849",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "ladle_bd360280cc7e3c722587cf4c64b96cad_1_0_0": "Ladle_e27e5849",
+                    "ladle_bd360280cc7e3c722587cf4c64b96cad_1_1_0": "Ladle_e27e5849_Ladle_e27e5849"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "ladle_a34aff99208cd1a402682bc391b4a4fd_1_0_0": {
+            "hash_name": "ladle_a34aff99208cd1a402682bc391b4a4fd_1_0_0",
+            "asset_id": "Ladle_2b6d2008",
+            "object_id": "Ladle_2b6d2008_90",
+            "category": "Ladle_2b6d2008",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "ladle_a34aff99208cd1a402682bc391b4a4fd_1_0_0": "Ladle_2b6d2008",
+                    "ladle_a34aff99208cd1a402682bc391b4a4fd_1_1_0": "Ladle_2b6d2008_Ladle_2b6d2008"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_b60ff0469780fb54c717571f37339329_1_0_0": {
+            "hash_name": "kettle_b60ff0469780fb54c717571f37339329_1_0_0",
+            "asset_id": "Kettle_1899be8b",
+            "object_id": "Kettle_1899be8b_91",
+            "category": "Kettle_1899be8b",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_b60ff0469780fb54c717571f37339329_1_0_0": "Kettle_1899be8b",
+                    "kettle_b60ff0469780fb54c717571f37339329_1_1_0": "Kettle_1899be8b_Kettle_1899be8b"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_a03667048c207271fa88626a583791eb_1_0_0": {
+            "hash_name": "kettle_a03667048c207271fa88626a583791eb_1_0_0",
+            "asset_id": "Kettle_20946856",
+            "object_id": "Kettle_20946856_92",
+            "category": "Kettle_20946856",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_a03667048c207271fa88626a583791eb_1_0_0": "Kettle_20946856",
+                    "kettle_a03667048c207271fa88626a583791eb_1_1_0": "Kettle_20946856_Kettle_20946856"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_03d7911fee44933cb49b0b7831db5782_1_0_0": {
+            "hash_name": "kettle_03d7911fee44933cb49b0b7831db5782_1_0_0",
+            "asset_id": "Kettle_b5219716",
+            "object_id": "Kettle_b5219716_93",
+            "category": "Kettle_b5219716",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_03d7911fee44933cb49b0b7831db5782_1_0_0": "Kettle_b5219716",
+                    "kettle_03d7911fee44933cb49b0b7831db5782_1_1_0": "Kettle_b5219716_Kettle_b5219716"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_2292f37a2b36d75c396ee88305fdc97c_1_0_0": {
+            "hash_name": "kettle_2292f37a2b36d75c396ee88305fdc97c_1_0_0",
+            "asset_id": "Kettle_7782d39b",
+            "object_id": "Kettle_7782d39b_94",
+            "category": "Kettle_7782d39b",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_2292f37a2b36d75c396ee88305fdc97c_1_0_0": "Kettle_7782d39b",
+                    "kettle_2292f37a2b36d75c396ee88305fdc97c_1_1_0": "Kettle_7782d39b_Kettle_7782d39b"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_a94850b987462e6cd7ce1078b3042e9e_1_0_0": {
+            "hash_name": "kettle_a94850b987462e6cd7ce1078b3042e9e_1_0_0",
+            "asset_id": "Kettle_0f40cf33",
+            "object_id": "Kettle_0f40cf33_95",
+            "category": "Kettle_0f40cf33",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_a94850b987462e6cd7ce1078b3042e9e_1_0_0": "Kettle_0f40cf33",
+                    "kettle_a94850b987462e6cd7ce1078b3042e9e_1_1_0": "Kettle_0f40cf33_Kettle_0f40cf33"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_2848c60a4310372fa58bdb3d34c82f25_1_0_0": {
+            "hash_name": "kettle_2848c60a4310372fa58bdb3d34c82f25_1_0_0",
+            "asset_id": "Kettle_026f31f1",
+            "object_id": "Kettle_026f31f1_96",
+            "category": "Kettle_026f31f1",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_2848c60a4310372fa58bdb3d34c82f25_1_0_0": "Kettle_026f31f1",
+                    "kettle_2848c60a4310372fa58bdb3d34c82f25_1_1_0": "Kettle_026f31f1_Kettle_026f31f1"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_4eaf55d69e41336da8b925736a43e9e1_1_0_0": {
+            "hash_name": "kettle_4eaf55d69e41336da8b925736a43e9e1_1_0_0",
+            "asset_id": "Kettle_be5eb53e",
+            "object_id": "Kettle_be5eb53e_97",
+            "category": "Kettle_be5eb53e",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_4eaf55d69e41336da8b925736a43e9e1_1_0_0": "Kettle_be5eb53e",
+                    "kettle_4eaf55d69e41336da8b925736a43e9e1_1_1_0": "Kettle_be5eb53e_Kettle_be5eb53e"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_586a26cba55a9f579e1cc6ba0709d32f_1_0_0": {
+            "hash_name": "kettle_586a26cba55a9f579e1cc6ba0709d32f_1_0_0",
+            "asset_id": "Kettle_56a47f54",
+            "object_id": "Kettle_56a47f54_98",
+            "category": "Kettle_56a47f54",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_586a26cba55a9f579e1cc6ba0709d32f_1_0_0": "Kettle_56a47f54",
+                    "kettle_586a26cba55a9f579e1cc6ba0709d32f_1_1_0": "Kettle_56a47f54_Kettle_56a47f54"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_cfa8e1b4ea85c174896d0c556dddebcc_1_0_0": {
+            "hash_name": "kettle_cfa8e1b4ea85c174896d0c556dddebcc_1_0_0",
+            "asset_id": "Kettle_9a065a67",
+            "object_id": "Kettle_9a065a67_99",
+            "category": "Kettle_9a065a67",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_cfa8e1b4ea85c174896d0c556dddebcc_1_0_0": "Kettle_9a065a67",
+                    "kettle_cfa8e1b4ea85c174896d0c556dddebcc_1_1_0": "Kettle_9a065a67_Kettle_9a065a67"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_e410f599c305f44778ccd86b86322d2c_1_0_0": {
+            "hash_name": "kettle_e410f599c305f44778ccd86b86322d2c_1_0_0",
+            "asset_id": "Kettle_df1d1313",
+            "object_id": "Kettle_df1d1313_100",
+            "category": "Kettle_df1d1313",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_e410f599c305f44778ccd86b86322d2c_1_0_0": "Kettle_df1d1313",
+                    "kettle_e410f599c305f44778ccd86b86322d2c_1_1_0": "Kettle_df1d1313_Kettle_df1d1313"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_803a4bccb2cd168d7091bd820236eacd_1_0_0": {
+            "hash_name": "kettle_803a4bccb2cd168d7091bd820236eacd_1_0_0",
+            "asset_id": "Kettle_87a29bbc",
+            "object_id": "Kettle_87a29bbc_101",
+            "category": "Kettle_87a29bbc",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_803a4bccb2cd168d7091bd820236eacd_1_0_0": "Kettle_87a29bbc",
+                    "kettle_803a4bccb2cd168d7091bd820236eacd_1_1_0": "Kettle_87a29bbc_Kettle_87a29bbc"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_c3b955ed527436355086c7aa197c6d1a_1_0_0": {
+            "hash_name": "kettle_c3b955ed527436355086c7aa197c6d1a_1_0_0",
+            "asset_id": "Kettle_bb30b15c",
+            "object_id": "Kettle_bb30b15c_102",
+            "category": "Kettle_bb30b15c",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_c3b955ed527436355086c7aa197c6d1a_1_0_0": "Kettle_bb30b15c",
+                    "kettle_c3b955ed527436355086c7aa197c6d1a_1_1_0": "Kettle_bb30b15c_Kettle_bb30b15c"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_e97975c432f749573d9801c15eb40fd3_1_0_0": {
+            "hash_name": "kettle_e97975c432f749573d9801c15eb40fd3_1_0_0",
+            "asset_id": "Kettle_476fde95",
+            "object_id": "Kettle_476fde95_103",
+            "category": "Kettle_476fde95",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_e97975c432f749573d9801c15eb40fd3_1_0_0": "Kettle_476fde95",
+                    "kettle_e97975c432f749573d9801c15eb40fd3_1_1_0": "Kettle_476fde95_Kettle_476fde95"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_e1361d23fb0418406e251183a7fe4d10_1_0_0": {
+            "hash_name": "kettle_e1361d23fb0418406e251183a7fe4d10_1_0_0",
+            "asset_id": "Kettle_132e967c",
+            "object_id": "Kettle_132e967c_104",
+            "category": "Kettle_132e967c",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_e1361d23fb0418406e251183a7fe4d10_1_0_0": "Kettle_132e967c",
+                    "kettle_e1361d23fb0418406e251183a7fe4d10_1_1_0": "Kettle_132e967c_Kettle_132e967c"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_78d233ad6d4ed723fba9712c4ffa8421_1_0_0": {
+            "hash_name": "kettle_78d233ad6d4ed723fba9712c4ffa8421_1_0_0",
+            "asset_id": "Kettle_6ab6693d",
+            "object_id": "Kettle_6ab6693d_105",
+            "category": "Kettle_6ab6693d",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_78d233ad6d4ed723fba9712c4ffa8421_1_0_0": "Kettle_6ab6693d",
+                    "kettle_78d233ad6d4ed723fba9712c4ffa8421_1_1_0": "Kettle_6ab6693d_Kettle_6ab6693d"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_4580228863fe2800b0ed3cd60b18cba7_1_0_0": {
+            "hash_name": "kettle_4580228863fe2800b0ed3cd60b18cba7_1_0_0",
+            "asset_id": "Kettle_2830f87a",
+            "object_id": "Kettle_2830f87a_106",
+            "category": "Kettle_2830f87a",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_4580228863fe2800b0ed3cd60b18cba7_1_0_0": "Kettle_2830f87a",
+                    "kettle_4580228863fe2800b0ed3cd60b18cba7_1_1_0": "Kettle_2830f87a_Kettle_2830f87a"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_0f41db1190abb5f4c7d0ba3a028af37e_1_0_0": {
+            "hash_name": "kettle_0f41db1190abb5f4c7d0ba3a028af37e_1_0_0",
+            "asset_id": "Kettle_cef1330f",
+            "object_id": "Kettle_cef1330f_107",
+            "category": "Kettle_cef1330f",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_0f41db1190abb5f4c7d0ba3a028af37e_1_0_0": "Kettle_cef1330f",
+                    "kettle_0f41db1190abb5f4c7d0ba3a028af37e_1_1_0": "Kettle_cef1330f_Kettle_cef1330f"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_3251f48bd8ed848ccd724dfe66514f7b_1_0_0": {
+            "hash_name": "kettle_3251f48bd8ed848ccd724dfe66514f7b_1_0_0",
+            "asset_id": "Kettle_1e0b4618",
+            "object_id": "Kettle_1e0b4618_108",
+            "category": "Kettle_1e0b4618",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_3251f48bd8ed848ccd724dfe66514f7b_1_0_0": "Kettle_1e0b4618",
+                    "kettle_3251f48bd8ed848ccd724dfe66514f7b_1_1_0": "Kettle_1e0b4618_Kettle_1e0b4618"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_b06c102fe9682206de5674a403802792_1_0_0": {
+            "hash_name": "kettle_b06c102fe9682206de5674a403802792_1_0_0",
+            "asset_id": "Kettle_8d4a0f7c",
+            "object_id": "Kettle_8d4a0f7c_109",
+            "category": "Kettle_8d4a0f7c",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_b06c102fe9682206de5674a403802792_1_0_0": "Kettle_8d4a0f7c",
+                    "kettle_b06c102fe9682206de5674a403802792_1_1_0": "Kettle_8d4a0f7c_Kettle_8d4a0f7c"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_de7ac7d4f2bdeb6cd913729094f50877_1_0_0": {
+            "hash_name": "kettle_de7ac7d4f2bdeb6cd913729094f50877_1_0_0",
+            "asset_id": "Kettle_b7f78069",
+            "object_id": "Kettle_b7f78069_110",
+            "category": "Kettle_b7f78069",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_de7ac7d4f2bdeb6cd913729094f50877_1_0_0": "Kettle_b7f78069",
+                    "kettle_de7ac7d4f2bdeb6cd913729094f50877_1_1_0": "Kettle_b7f78069_Kettle_b7f78069"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_a0af6a408e20876cf14b74b5c3b184a8_1_0_0": {
+            "hash_name": "kettle_a0af6a408e20876cf14b74b5c3b184a8_1_0_0",
+            "asset_id": "Kettle_a20897b6",
+            "object_id": "Kettle_a20897b6_111",
+            "category": "Kettle_a20897b6",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_a0af6a408e20876cf14b74b5c3b184a8_1_0_0": "Kettle_a20897b6",
+                    "kettle_a0af6a408e20876cf14b74b5c3b184a8_1_1_0": "Kettle_a20897b6_Kettle_a20897b6"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_b8889d34b8f759d8f51d9143f72a0e43_1_0_0": {
+            "hash_name": "kettle_b8889d34b8f759d8f51d9143f72a0e43_1_0_0",
+            "asset_id": "Kettle_5bb88e3f",
+            "object_id": "Kettle_5bb88e3f_112",
+            "category": "Kettle_5bb88e3f",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_b8889d34b8f759d8f51d9143f72a0e43_1_0_0": "Kettle_5bb88e3f",
+                    "kettle_b8889d34b8f759d8f51d9143f72a0e43_1_1_0": "Kettle_5bb88e3f_Kettle_5bb88e3f"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_cd804bfab84e239d01927022218b0680_1_0_0": {
+            "hash_name": "kettle_cd804bfab84e239d01927022218b0680_1_0_0",
+            "asset_id": "Kettle_297e08f2",
+            "object_id": "Kettle_297e08f2_113",
+            "category": "Kettle_297e08f2",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_cd804bfab84e239d01927022218b0680_1_0_0": "Kettle_297e08f2",
+                    "kettle_cd804bfab84e239d01927022218b0680_1_1_0": "Kettle_297e08f2_Kettle_297e08f2"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_6c8124fc05c90acff0ceb440ec4b41ea_1_0_0": {
+            "hash_name": "kettle_6c8124fc05c90acff0ceb440ec4b41ea_1_0_0",
+            "asset_id": "Kettle_c79e3fc0",
+            "object_id": "Kettle_c79e3fc0_114",
+            "category": "Kettle_c79e3fc0",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_6c8124fc05c90acff0ceb440ec4b41ea_1_0_0": "Kettle_c79e3fc0",
+                    "kettle_6c8124fc05c90acff0ceb440ec4b41ea_1_1_0": "Kettle_c79e3fc0_Kettle_c79e3fc0"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_c4a0d74340d9e7f3253a4e3318ec5611_1_0_0": {
+            "hash_name": "kettle_c4a0d74340d9e7f3253a4e3318ec5611_1_0_0",
+            "asset_id": "Kettle_a00cfb17",
+            "object_id": "Kettle_a00cfb17_115",
+            "category": "Kettle_a00cfb17",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_c4a0d74340d9e7f3253a4e3318ec5611_1_0_0": "Kettle_a00cfb17",
+                    "kettle_c4a0d74340d9e7f3253a4e3318ec5611_1_1_0": "Kettle_a00cfb17_Kettle_a00cfb17"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_48a6e2be5bff7ad7ed552cd7c35326a6_1_0_0": {
+            "hash_name": "kettle_48a6e2be5bff7ad7ed552cd7c35326a6_1_0_0",
+            "asset_id": "Kettle_760922b9",
+            "object_id": "Kettle_760922b9_116",
+            "category": "Kettle_760922b9",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_48a6e2be5bff7ad7ed552cd7c35326a6_1_0_0": "Kettle_760922b9",
+                    "kettle_48a6e2be5bff7ad7ed552cd7c35326a6_1_1_0": "Kettle_760922b9_Kettle_760922b9"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_928cc3aedb33133df565e5f57d2dc961_1_0_0": {
+            "hash_name": "kettle_928cc3aedb33133df565e5f57d2dc961_1_0_0",
+            "asset_id": "Kettle_43098253",
+            "object_id": "Kettle_43098253_117",
+            "category": "Kettle_43098253",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_928cc3aedb33133df565e5f57d2dc961_1_0_0": "Kettle_43098253",
+                    "kettle_928cc3aedb33133df565e5f57d2dc961_1_1_0": "Kettle_43098253_Kettle_43098253"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "kettle_0264392c4e138aa1d44f597e0ab59512_1_0_0": {
+            "hash_name": "kettle_0264392c4e138aa1d44f597e0ab59512_1_0_0",
+            "asset_id": "Kettle_b7c908e8",
+            "object_id": "Kettle_b7c908e8_118",
+            "category": "Kettle_b7c908e8",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "kettle_0264392c4e138aa1d44f597e0ab59512_1_0_0": "Kettle_b7c908e8",
+                    "kettle_0264392c4e138aa1d44f597e0ab59512_1_1_0": "Kettle_b7c908e8_Kettle_b7c908e8"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "pot_62a09ed6b5fb4733eef9fb1481da3a4b_1_0_0": {
+            "hash_name": "pot_62a09ed6b5fb4733eef9fb1481da3a4b_1_0_0",
+            "asset_id": "Pot_c9981538",
+            "object_id": "Pot_c9981538_119",
+            "category": "Pot_c9981538",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "pot_62a09ed6b5fb4733eef9fb1481da3a4b_1_0_0": "Pot_c9981538",
+                    "pot_62a09ed6b5fb4733eef9fb1481da3a4b_1_1_0": "Pot_c9981538_Pot_c9981538"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "pot_5eac1ec32cdf61c4d591f40cd259732f_1_0_0": {
+            "hash_name": "pot_5eac1ec32cdf61c4d591f40cd259732f_1_0_0",
+            "asset_id": "Pot_14e8f716",
+            "object_id": "Pot_14e8f716_120",
+            "category": "Pot_14e8f716",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "pot_5eac1ec32cdf61c4d591f40cd259732f_1_0_0": "Pot_14e8f716",
+                    "pot_5eac1ec32cdf61c4d591f40cd259732f_1_1_0": "Pot_14e8f716_Pot_14e8f716"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "spatula_ac73aa1692ad5f863d13daef95668331_1_0_0": {
+            "hash_name": "spatula_ac73aa1692ad5f863d13daef95668331_1_0_0",
+            "asset_id": "Spatula_f9808815",
+            "object_id": "Spatula_f9808815_121",
+            "category": "Spatula_f9808815",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "spatula_ac73aa1692ad5f863d13daef95668331_1_0_0": "Spatula_f9808815",
+                    "spatula_ac73aa1692ad5f863d13daef95668331_1_1_0": "Spatula_f9808815_Spatula_f9808815"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "spatula_c1efc2dcc4d74edb51f2d82b5475f0c8_1_0_0": {
+            "hash_name": "spatula_c1efc2dcc4d74edb51f2d82b5475f0c8_1_0_0",
+            "asset_id": "Spatula_69b27ccb",
+            "object_id": "Spatula_69b27ccb_122",
+            "category": "Spatula_69b27ccb",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "spatula_c1efc2dcc4d74edb51f2d82b5475f0c8_1_0_0": "Spatula_69b27ccb",
+                    "spatula_c1efc2dcc4d74edb51f2d82b5475f0c8_1_1_0": "Spatula_69b27ccb_Spatula_69b27ccb"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "spatula_78ef44337465353afa6525d9ee046108_1_0_0": {
+            "hash_name": "spatula_78ef44337465353afa6525d9ee046108_1_0_0",
+            "asset_id": "Spatula_cb6d2a9d",
+            "object_id": "Spatula_cb6d2a9d_123",
+            "category": "Spatula_cb6d2a9d",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "spatula_78ef44337465353afa6525d9ee046108_1_0_0": "Spatula_cb6d2a9d",
+                    "spatula_78ef44337465353afa6525d9ee046108_1_1_0": "Spatula_cb6d2a9d_Spatula_cb6d2a9d"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "jar_b853ec1590668c8444c156dc06d68518_1_0_0": {
+            "hash_name": "jar_b853ec1590668c8444c156dc06d68518_1_0_0",
+            "asset_id": "Jar_62b8f33b",
+            "object_id": "Jar_62b8f33b_124",
+            "category": "Jar_62b8f33b",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "jar_b853ec1590668c8444c156dc06d68518_1_0_0": "Jar_62b8f33b",
+                    "jar_b853ec1590668c8444c156dc06d68518_1_1_0": "Jar_62b8f33b_Jar_62b8f33b"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "turkeypan_a71275f914da6abdea3a744015db6b3b_1_0_0": {
+            "hash_name": "turkeypan_a71275f914da6abdea3a744015db6b3b_1_0_0",
+            "asset_id": "TurkeyPan_009_a2a22ab3",
+            "object_id": "TurkeyPan_009_a2a22ab3_125",
+            "category": "TurkeyPan_009_a2a22ab3",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "turkeypan_a71275f914da6abdea3a744015db6b3b_1_0_0": "TurkeyPan_009_a2a22ab3",
+                    "turkeypan_a71275f914da6abdea3a744015db6b3b_1_1_0": "TurkeyPan_009_a2a22ab3_TurkeyPan.009_a2a22ab3"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "wineglasses_3ab18b4dcd6682cb1ae35635da660d3f_1_0_0": {
+            "hash_name": "wineglasses_3ab18b4dcd6682cb1ae35635da660d3f_1_0_0",
+            "asset_id": "WineGlasses_005_3e0d1f06",
+            "object_id": "WineGlasses_005_3e0d1f06_126",
+            "category": "WineGlasses_005_3e0d1f06",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "wineglasses_3ab18b4dcd6682cb1ae35635da660d3f_1_0_0": "WineGlasses_005_3e0d1f06",
+                    "wineglasses_3ab18b4dcd6682cb1ae35635da660d3f_1_1_0": "WineGlasses_005_3e0d1f06_WineGlasses.005_3e0d1f06"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        },
+        "mesh_dbc1f6095fc94a2e0e67ee9f8461b28e_1_0_0": {
+            "hash_name": "mesh_dbc1f6095fc94a2e0e67ee9f8461b28e_1_0_0",
+            "asset_id": "Mesh_30b925e667",
+            "object_id": "Mesh_30b925e667_127",
+            "category": "Mesh_30b925e667",
+            "object_enum": "custom_obj",
+            "is_static": true,
+            "name_map": {
+                "bodies": {
+                    "mesh_dbc1f6095fc94a2e0e67ee9f8461b28e_1_0_0": "Mesh_30b925e667",
+                    "mesh_dbc1f6095fc94a2e0e67ee9f8461b28e_1_1_0": "Mesh_30b925e667_Mesh_30b925e667"
+                },
+                "joints": {},
+                "sites": {}
+            },
+            "mjcf_path": "",
+            "parent": "",
+            "room_id": 0,
+            "children": []
+        }
+    }
+}

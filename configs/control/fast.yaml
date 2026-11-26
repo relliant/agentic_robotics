@@ -17,8 +17,6 @@ fast:
 
   residual_limit: 0.12         # metres per TCP coordinate
   residual_rate_limit: 0.008   # metres per 50 Hz tick
-  hand_spacing_min: 0.12       # metres between TCP origins
-  hand_spacing_max: 0.85
 
   exploration_attempts: 5      # zero-based pickup attempts 0..4
   exploration_std: 0.012

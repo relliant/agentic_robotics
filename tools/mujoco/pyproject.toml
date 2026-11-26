@@ -1,0 +1,38 @@
+[project]
+name = "atlas-mujoco-environment"
+version = "0.1.0"
+description = "Project-local LocoManiLab native task environment for ATLAS"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+  "atlas-harness",
+  "numpy==2.2.5",
+  "mujoco==3.3.1",
+  "scipy==1.15.3",
+  "numba==0.61.2",
+  "robocasa==1.0.1",
+  "robosuite==1.5.2",
+]
+
+[tool.uv]
+package = false
+required-version = ">=0.12"
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+
+[tool.uv.sources]
+atlas-harness = { path = "../..", editable = true }
+# Preserve RoboCasa's initializer; its wheel has no adjacent robosuite_src.
+robocasa = { path = "../../third_party/humanoid_benchmark" }
+# Keep the pinned fork's source-adjacent native robot/controller resources.
+robosuite = { path = "../../third_party/humanoid_benchmark/robosuite_src", editable = true }
+torch = { index = "pytorch-cu128" }
+torchvision = { index = "pytorch-cu128" }
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true

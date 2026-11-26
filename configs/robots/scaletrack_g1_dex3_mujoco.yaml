@@ -1,0 +1,10 @@
+# Formal MJCF asset is a future derived deliverable; this profile is not ready to execute.
+schema_version: 1
+simulator_backend: mujoco
+robot_id: scaletrack_g1_dex3_mujoco
+body_config: configs/robots/g1_body.yaml
+hand_config: configs/robots/dex3.yaml
+asset_source: mjcf
+mjcf: assets/robots/scaletrack_g1_dex3_mujoco/robot.xml
+physical:
+  self_collisions: true

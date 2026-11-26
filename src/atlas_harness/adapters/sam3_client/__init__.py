@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from atlas_harness.core.grounding import RgbdFrame, Segmentation
+from .process import Sam3ProcessSegmenter
 
 
 class Sam3Segmenter:

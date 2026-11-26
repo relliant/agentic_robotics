@@ -413,6 +413,32 @@ def run_isaac_task(compiled, *, client_factory, client_options: dict,
                    device="cuda:0", learner_device="cpu", headless=True, seed=None, cancel=None,
                    dispatcher_config: DispatcherConfig | None = None,
                    reference_sources=None, model_trace_output=None, robot_profile_config=None, control_mode=None):
+    """Run only an Isaac task, retaining the historical explicit entry point."""
+    return _run_simulation_task(**locals(), simulator_backend="isaac")
+
+
+def run_mujoco_task(compiled, **options):
+    """Run only a MuJoCo task through the same application lifecycle."""
+    return _run_simulation_task(compiled, **options, simulator_backend="mujoco")
+
+
+def _simulation_launcher(backend):
+    if backend == "isaac":
+        from atlas_harness.adapters.isaac_arena.launcher import launch_isaac_arena
+        return launch_isaac_arena
+    if backend == "mujoco":
+        from atlas_harness.adapters.mujoco.launcher import launch_mujoco
+        return launch_mujoco
+    raise ValueError(f"unsupported simulator backend: {backend!r}")
+
+
+def _run_simulation_task(compiled, *, client_factory, client_options: dict,
+                   media_scopes=(), project_root=None, reference_config=None,
+                   task_config="configs/tasks/box_transport.yaml", demo_manifest=None, sam3_config=None,
+                   device="cuda:0", learner_device="cpu", headless=True, seed=None, cancel=None,
+                   dispatcher_config: DispatcherConfig | None = None,
+                   reference_sources=None, model_trace_output=None, robot_profile_config=None, control_mode=None,
+                   simulator_backend):
     """Own the real scene and application lifetimes around an already compiled task.
 
     Optional local tools are enabled only by explicit configuration. Compilation
@@ -422,7 +448,6 @@ def run_isaac_task(compiled, *, client_factory, client_options: dict,
     from .composition import project_root as default_root
     from .task_compilation import demo_reader_factory
     from .sam3_tool import create_sam3_tool
-    from atlas_harness.adapters.isaac_arena.launcher import launch_isaac_arena
 
     if "robot_rgb" not in media_scopes:
         raise PermissionError("robot_rgb scope is required before launching a model-driven task")
@@ -435,6 +460,8 @@ def run_isaac_task(compiled, *, client_factory, client_options: dict,
     package = load_task_package(task_config, project_root=root, manifest=demo_manifest,
                                 source_references=reference_sources, reference_config=reference_config,
                                 robot_config=robot_profile_config, control_mode=control_mode)
+    if package.simulator_backend != simulator_backend:
+        raise ValueError(f"this entry point requires a {simulator_backend} task package")
     if package.definition != compiled.definition:
         raise ValueError("compiled task and selected runtime package differ")
     missing = [name for name, item in package.inspect()["paths"].items() if not item["exists"]]
@@ -456,8 +483,9 @@ def run_isaac_task(compiled, *, client_factory, client_options: dict,
             raise ValueError("runtime demo must match the compiled demonstration")
     sam3 = None if sam3_config is None else partial(create_sam3_tool, project_root=root, config_path=sam3_config)
     demo = None if demo_manifest is None else demo_reader_factory(demo_manifest, project_root=root)
-    with launch_isaac_arena(root, task_config=task_config, headless=headless, device=device,
-                            seed=seed, cancel=cancel, raw_task_config=package.simulation_config) as simulator:
+    launcher = _simulation_launcher(simulator_backend)
+    with launcher(root, task_config=task_config, headless=headless, device=device,
+                  seed=seed, cancel=cancel, raw_task_config=package.simulation_config) as simulator:
         with compose_application(simulator=simulator, project_root=root, reference_config=reference_config,
                                  reference_catalog=catalog, definition=package.definition,
                                  robot_config=package.simulation_config["robot"]["body_config"],
@@ -481,6 +509,25 @@ def run_isaac_experiment(compiled, *, client_factory, client_options: dict, medi
                          progress: ProgressCallback | None = None, panel_factory=None,
                          task_package=None, model_trace_output=None, robot_profile_config=None,
                          control_mode=None) -> ExperimentSummary:
+    """Run the historical Isaac debug/main lifecycle; never select another engine."""
+    return _run_simulation_experiment(**locals(), simulator_backend="isaac")
+
+
+def run_mujoco_experiment(compiled, **options) -> ExperimentSummary:
+    """Run a MuJoCo debug/main group with isolated applications and one simulator."""
+    return _run_simulation_experiment(compiled, **options, simulator_backend="mujoco")
+
+
+def _run_simulation_experiment(compiled, *, client_factory, client_options: dict, media_scopes=(),
+                         project_root=None, reference_config=None,
+                         reference_sources=None, task_config=None,
+                         demo_manifest=None, sam3_config=None, episodes: int = 10,
+                         debug: bool = True, debug_only: bool = False, seed: int = 17,
+                         device="cuda:0",
+                         learner_device="cpu", headless: bool = False, cancel=None,
+                         progress: ProgressCallback | None = None, panel_factory=None,
+                         task_package=None, model_trace_output=None, robot_profile_config=None,
+                         control_mode=None, simulator_backend) -> ExperimentSummary:
     """Run an isolated debug episode, then a fresh persistent learning group.
 
     The group owns one simulator/application and carries forward only learner state
@@ -497,7 +544,6 @@ def run_isaac_experiment(compiled, *, client_factory, client_options: dict, medi
     from .composition import project_root as default_root
     from .sam3_tool import create_sam3_tool
     from .task_compilation import demo_reader_factory
-    from atlas_harness.adapters.isaac_arena.launcher import launch_isaac_arena
 
     root = default_root() if project_root is None else Path(project_root).resolve()
     from atlas_harness.storage.reference_catalog import load_reference_catalog
@@ -515,13 +561,15 @@ def run_isaac_experiment(compiled, *, client_factory, client_options: dict, medi
     package = load_task_package(task_config, project_root=root, manifest=demo_manifest,
                                 source_references=reference_sources, reference_config=reference_config,
                                 robot_config=robot_profile_config, control_mode=control_mode)
+    if package.simulator_backend != simulator_backend:
+        raise ValueError(f"this entry point requires a {simulator_backend} task package")
     if task_package is not None and package != task_package:
         raise ValueError("explicit runtime selectors conflict with the supplied task package")
     if (compiled.definition.task_id, compiled.definition.definition_digest) != (
             package.definition.task_id, package.definition.definition_digest):
         raise ValueError("compiled task and selected runtime package differ; recompile the selected inputs")
     if "robot_rgb" not in media_scopes or (package.manifest is not None and "demo" not in media_scopes):
-        raise PermissionError("authorize the task's actual media scopes before launching Isaac")
+        raise PermissionError("authorize the task's actual media scopes before launching the simulator")
     missing = [name for name, item in package.inspect()["paths"].items() if not item["exists"]]
     if missing:
         raise FileNotFoundError(f"task resources are missing: {missing}")
@@ -547,10 +595,11 @@ def run_isaac_experiment(compiled, *, client_factory, client_options: dict, medi
     debug_result = None
     results = []
     latest = compiled
-    # Kit/SimulationApp is process-singleton state: debug and main applications
-    # are isolated learners over the same simulator lifetime, never two launches.
-    with launch_isaac_arena(root, task_config=task_config, headless=headless, device=device,
-                            seed=seed, cancel=cancel, raw_task_config=package.simulation_config) as simulator:
+    # Debug and main applications own isolated learners over one simulator
+    # lifetime (also preserving Isaac's process-singleton Kit ownership).
+    launcher = _simulation_launcher(simulator_backend)
+    with launcher(root, task_config=task_config, headless=headless, device=device,
+                  seed=seed, cancel=cancel, raw_task_config=package.simulation_config) as simulator:
         if panel_factory is not None:
             panel = panel_factory()
         try:
@@ -631,8 +680,8 @@ def run_dispatcher(dispatcher: ModelDispatcher, *, cancel=None,
                                                        "sequence": event.tag.sequence,
                                                        "kind": event.kind})
                 if panel is not None:
-                    from atlas_harness.adapters.isaac_arena.model_panel import ModelPanelEntry
-                    panel.append([ModelPanelEntry(
+                    # Presentation-specific row types belong to the selected panel.
+                    panel.append([dict(
                         episode=event.tag.episode, attempt=event.tag.attempt,
                         spec_version=event.tag.spec_version, sequence=event.tag.sequence,
                         order=event.order, kind=event.kind, role=event.role,

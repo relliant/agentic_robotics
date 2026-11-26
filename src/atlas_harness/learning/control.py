@@ -10,7 +10,7 @@ from torch import Tensor
 
 from .config import FastConfig
 from .models import Actor
-from .projection import hand_spacing_valid, project_residual
+from .projection import project_residual
 
 if TYPE_CHECKING:
     from .learner import LearnerSnapshot
@@ -85,10 +85,9 @@ class ActorController:
         self._validate_vector(n, "new nominal")
         self._validate_vector(previous_x, "handoff command")
         candidate = previous_x - n
+        self._validate_vector(candidate, "handoff residual")
         if bool((candidate.abs() > self.config.residual_limit).any()):
             raise ValueError("reference handoff exceeds residual amplitude limit")
-        if not self._valid_spacing(previous_x):
-            raise ValueError("handoff command violates hand spacing limits")
         self._u = candidate
 
     def reset_residual(self, residual: Tensor | None = None) -> None:
@@ -119,20 +118,14 @@ class ActorController:
                 n_value, self._u, proposed_delta,
                 residual_limit=self.config.residual_limit,
                 rate_limit=self.config.residual_rate_limit,
-                spacing_min=self.config.hand_spacing_min,
-                spacing_max=self.config.hand_spacing_max,
             )
             if bool(impossible):
-                raise ValueError("nominal/handoff command cannot satisfy hand spacing within limits")
+                raise ValueError("command has nonfinite arithmetic or infeasible residual bounds")
             actual_delta = projected_u - self._u
             self._u = projected_u
             actual_x = n_value + self._u
         return ControlOutput(actual_delta.cpu(), self._u.detach().cpu().clone(),
                              actual_x.detach().cpu().clone(), self.actor_version, exploratory)
-
-    def _valid_spacing(self, x: Tensor) -> bool:
-        return bool(hand_spacing_valid(x, self.config.hand_spacing_min,
-                                       self.config.hand_spacing_max))
 
     def _validate_vector(self, value: Tensor, name: str) -> None:
         if value.shape != (self.config.dimension,) or not torch.isfinite(value).all():

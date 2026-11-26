@@ -1,4 +1,5 @@
 .venv/
+.venv-mujoco/
 **/.venv/
 __pycache__/
 *.py[cod]

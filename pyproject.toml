@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Independent full-mechanism ATLAS harness for G1/Revo2 in HumanoidArena"
 requires-python = ">=3.11,<3.12"
 dependencies = [
-  "numpy>=1.26,<2",
+  "numpy>=1.26,<3",
   "scipy>=1.11,<2",
   "torch==2.7.0",
   "torchvision==0.22.0",
@@ -23,6 +23,8 @@ dependencies = [
 atlas = "atlas_harness.app.cli:main"
 
 [dependency-groups]
+# Arrow 26 requires NumPy 2 at import time; preserve the shared Isaac NumPy 1.x stack.
+mujoco-simulation = ["mujoco==3.13.0", "pyarrow==19.0.1", "zstandard>=0.23,<1"]
 perception = ["sam3", "setuptools<81", "einops", "pycocotools", "opencv-python<4.12", "decord"]
 retarget = [
   "mink", "mujoco", "smplx", "qpsolvers[daqp]", "daqp==0.7.2",
@@ -37,6 +39,8 @@ packages = ["src/atlas_harness"]
 [tool.uv]
 required-version = ">=0.12"
 environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+# Keep the shared Isaac/SAM3 environment on its existing NumPy 1.x stack.
+constraint-dependencies = ["numpy==1.26.0"]
 # Isaac Sim 5.1's Linux core metadata incorrectly requires the Windows-only wheel.
 override-dependencies = ["pywin32==306 ; sys_platform == 'win32'"]
 

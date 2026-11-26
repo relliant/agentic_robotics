@@ -61,6 +61,23 @@ ROBOT=configs/robots/scaletrack_g1_dex3.yaml
 
 同一 `--robot-config` 也传给 `task compile`、兼容的 `demo compile` 与 `run`。inspect 仅显示解析后的 profile/路径与 digest，不导入插件、模型或 Isaac。
 
+### 仿真后端选择：Isaac 与正在接入的 MuJoCo（2026-11-26）
+
+任务顶层可选 `simulator_backend: isaac | mujoco`；省略按 Isaac 解释，但不把默认字段补入旧 canonical identity。仍只用 `--task-config` 选择任务／后端，`--robot-config` 独立选择匹配后端的整机 profile，不增加 `--simulator`。已有七任务和旧 profile 不改写；不同后端不得复用 compiled/replay/snapshot 身份。
+
+新增 [MuJoCo 搬箱配置](/home/sia_luo/Project/agentic_robotics/configs/tasks/box_transport_mujoco.yaml)与 [MuJoCo Dex3 profile](/home/sia_luo/Project/agentic_robotics/configs/robots/scaletrack_g1_dex3_mujoco.yaml)。新 profile 仍为 schema1，显式声明 `simulator_backend: mujoco`、`asset_source: mjcf` 与 `mjcf`，不能混用 Isaac 的 `usd` 字段。错误后端组合直接报错，不自动转换资产或更换机器人。
+
+**当前这两个新配置不是可运行任务承诺。** 正式原场景 MJCF／manifest 尚未完成；inspect 会如实列出缺失文件。以下命令仅解析配置，不启动 MuJoCo、模型或 CUDA：
+
+```bash
+.venv/bin/atlas task inspect --task-config configs/tasks/box_transport_mujoco.yaml \
+  --robot-config configs/robots/scaletrack_g1_dex3_mujoco.yaml --control-mode 2
+```
+
+MuJoCo 的可信工厂与[插件接口](/home/sia_luo/Project/agentic_robotics/src/atlas_harness/adapters/mujoco/task_plugin.py)是后端本地接口，不要求实现 Isaac 的 `make_scene_cfg`。工厂先检查明确的 scene／robot／asset manifest，真实 manifest SHA 固定在新任务私有 `plugin_config` 中；`validate_model` 核对原生模型，`randomize_episode` 只在 episode reset 使用，`evaluate` 仍模拟器私有。可选 `after_control_tick` 不得额外推进物理。MuJoCo adapter 是该后端唯一 stepper；不会同时调用 `env.step` 或 donor controller。新增字段不恢复插件整包 unknown-key 拒绝。
+
+原生静态 RGB-D／状态、机器人草稿检查已经通过，**不是原场景加载、机器人动力学或任务成功**。箱体任务尺度下的COM／惯量已由零步PhysX查询取得，并通过独立积分及箱体MJCF零步核对；不再是缺失的源属性。固定／mocap刚体绑定的零半径direct flex已通过合成面及真实136个仓库／货架碰撞网格的零步核对：不增加DOF，保留源三角索引、顶点与货架开口。源四边形显式按0–2拆分，raw货架面不冒充PhysX meshSimplification；完整组合场景、材质和正式发布仍未完成。不能用实心凸包或任意惯量代替。实现状态和运行边界见[运行说明](/home/sia_luo/Project/agentic_robotics/docs/runtime_composition.md)。完整 fresh-model MuJoCo debug、LocoManiLab 任务和真机连接不是 inspect 的自动后续操作。
+
 ### 每回合固定 control mode：1／2／7
 
 `--control-mode {1,2,7}` 与 task／robot 两个 selector 独立。优先级是 CLI → 任务顶层可选整数 `control_mode` → 默认 7；bool、字符串、其他模式均拒绝。同一 application 只创建一个冻结 ScaleBFM，并从第一个控制 tick 使用所选 mode。**不支持回合内切换**；换模式必须关闭／重建 application，不能跨模式复用 replay 或 snapshot。默认／显式 7 保持既有 digest 和 public definition 形状；1／2 各自有独立 digest 与 learner scope，旧编译产物不会被静默改绑。

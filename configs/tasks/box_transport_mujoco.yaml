@@ -1,0 +1,222 @@
+# MuJoCo-derived assets are intentionally not yet present; inspect reports their absence.
+schema_version: 3
+id: Atlas-Move-PickPlace-Box-G129-Dex3-MuJoCo-v0
+source_task_id: Isaac-Move-PickPlace-Box-G129-Dex3-Wholedoby
+dataset_alias: HOI_pp_box
+instruction: Move the box from the table onto the shelf.
+arena_asset_root: .
+required_assets:
+  scene_mjcf: assets/scenes/arena_box_mujoco/scene.xml
+  asset_manifest: assets/scenes/arena_box_mujoco/manifest.json
+robot:
+  body_config: configs/robots/g1_body.yaml
+  hand_config: configs/robots/dex3.yaml
+  asset_source: mjcf
+  mjcf: assets/robots/scaletrack_g1_dex3_mujoco/robot.xml
+  robot_id: scaletrack_g1_dex3_mujoco
+  initial_position_m:
+  - -1.6
+  - -5.0
+  - 0.8
+physics:
+  dt_s: 0.001
+  substeps_per_control_tick: 20
+  control_dt_s: 0.02
+  static_friction: 1.0
+  dynamic_friction: 1.0
+  friction_combine_mode: max
+  restitution_combine_mode: max
+  bounce_threshold_velocity: 0.01
+  friction_correlation_distance: 0.00625
+scene:
+  room_scale:
+  - 100.0
+  - 100.0
+  - 100.0
+  box_scale:
+  - 0.01
+  - 0.01
+  - 0.01
+  box_mass_kg: 0.05
+  box_initial_position_m:
+  - -3.0
+  - -3.05
+  - 0.82
+  shelf_initial_position_m:
+  - -2.7
+  - -0.15
+  - 0.0
+randomization:
+  box:
+    x:
+    - -0.58
+    - -0.4
+    y:
+    - -5.63
+    - -3.92
+    z:
+    - 0.75
+    - 0.75
+    yaw_rad:
+    - -0.785398
+    - 0.785398
+  shelf:
+    x:
+    - -3.1
+    - -0.9
+    y:
+    - -2.4
+    - -1.0
+    z:
+    - 0.0
+    - 0.0
+    yaw_rad:
+    - -0.261799
+    - 0.261799
+camera:
+  link: pelvis/torso_link
+  prim_name: front_cam
+  offset:
+    xyz_m:
+    - 0.0576235
+    - 0.01753
+    - 0.42987
+    quat_wxyz:
+    - 0.2557071857487173
+    - -0.6592524821011074
+    - 0.6592524821011074
+    - -0.2557071857487173
+  width: 640
+  height: 480
+  data_types:
+  - rgb
+  - distance_to_image_plane
+  update_period_s: 0.02
+  convention: ros
+  focal_length: 7.6
+  horizontal_aperture: 20.0
+internal_physical_success:
+  object: box
+  box_half_extent_m: 0.105
+  active_layer_offset_from_base_support_m: 0.5387
+  bottom_height_tolerance_m: 0.06
+  outward_observation_exposes_object_ground_truth: false
+root_plugin: atlas_harness.adapters.mujoco.tasks.box_transport:create_task_plugin
+revision: 1
+legacy_box: false
+semantics:
+  entities:
+    box: the box on the table
+    shelf: the destination shelf
+  completion_phrase: the box is supported on the shelf after release and hand retreat
+    and remains stable
+  objectives:
+  - Transport the box from the original table to the shelf.
+  - Complete support, release, retreat, and stability observation; do not substitute
+    a reach or lift.
+  predicates:
+    box_follows_hands:
+      description: The identified box follows the hands across observations.
+      entities:
+      - box
+    grip_present:
+      description: The identified box is grasped by the robot.
+      entities:
+      - box
+    box_near_support:
+      description: The box is near the identified destination support.
+      entities:
+      - box
+      - shelf
+    support_contact:
+      description: The destination is supporting the box.
+      entities:
+      - box
+      - shelf
+    hands_retreated:
+      description: The hands have retreated from the box.
+      entities:
+      - box
+    box_on_support:
+      description: The box is on the destination support.
+      entities:
+      - box
+      - shelf
+    box_stable:
+      description: The box remains stable over the observation sequence.
+      entities:
+      - box
+    object_released:
+      description: The robot has released the box.
+      entities:
+      - box
+    carry_slip:
+      description: The box is slipping during transport.
+      entities:
+      - box
+  outcomes:
+    grasp: {}
+    support: {}
+    done: {}
+  revision_fields:
+  - entities
+  - completion_phrase
+execution:
+  initial_stage: OBSERVE
+  initial_hand_stages:
+    left: open
+    right: open
+  default_attempt_kind: pickup
+  learning_attempt_kinds:
+  - pickup
+  attempt_outcomes:
+    pickup: grasp
+    place: done
+  completion_outcome: done
+  profiles:
+    tracking:
+      adaptation: false
+    reach:
+      adaptation: true
+    hold:
+      adaptation: true
+    retreat:
+      adaptation: false
+      release_bias_ticks: 50
+  stage_profiles:
+    BIMANUAL_REACH: reach
+    HOLD: hold
+    RETREAT: retreat
+  phase_profiles:
+    reach: reach
+    retreat: retreat
+  auxiliary_holds:
+  - suffix: post_release_wait
+    stage: VERIFY_DONE
+capabilities:
+  body_dof: 29
+  tcp_sides:
+  - left
+  - right
+  hand_modes:
+    left:
+    - open
+    - preshape
+    - close
+    - carry
+    - release
+    right:
+    - open
+    - preshape
+    - close
+    - carry
+    - release
+inputs:
+  demo_manifest: data/demos/humanoidarena/arena_box_twist2_1776605980780576.json
+  reference_config: configs/control/references.yaml
+  source_references:
+    arena_twist2_1776605980780576_measured: data/reference_motions/arena_twist2_1776605980780576_measured
+simulator_backend: mujoco
+plugin_config:
+  scene_mjcf: assets/scenes/arena_box_mujoco/scene.xml
+  asset_manifest: assets/scenes/arena_box_mujoco/manifest.json

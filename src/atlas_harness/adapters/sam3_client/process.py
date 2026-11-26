@@ -1,0 +1,152 @@
+"""Lazy local stdio client for a SAM3 service in the root project environment."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import select
+import subprocess
+import threading
+from typing import Any
+
+from atlas_harness.core.grounding import RgbdFrame, Segmentation
+from .protocol import decode_segmentation, encode_frame
+
+
+class Sam3ProcessSegmenter:
+    """One synchronous in-flight request; closing never waits for that request lock."""
+
+    def __init__(self, checkpoint: str | Path, *, device: str = "cuda", confidence: float = .5,
+                 python: str | Path | None = None, project_root: str | Path | None = None,
+                 service_module: str = "services.sam3.service"):
+        self.checkpoint = Path(checkpoint).resolve(strict=True)
+        self.root = Path(project_root or Path(__file__).resolve().parents[4]).resolve()
+        self.python = Path(python or self.root / ".venv/bin/python")
+        if not self.python.is_absolute():
+            self.python = (self.root / self.python).absolute()
+        if not self.python.is_file():
+            raise FileNotFoundError(f"SAM3 service interpreter not found: {self.python}")
+        if not isinstance(service_module, str) or not service_module:
+            raise ValueError("SAM3 service module must be nonempty")
+        self.device, self.confidence, self._service_module = device, confidence, service_module
+        self._process: subprocess.Popen[bytes] | None = None
+        self._closed = False
+        self._sequence = 0
+        self._call_lock = threading.Lock()
+        self._state_lock = threading.Lock()
+
+    def _start(self) -> subprocess.Popen[bytes]:
+        with self._state_lock:
+            if self._closed:
+                raise RuntimeError("SAM3 process client is closed")
+            if self._process is not None:
+                if self._process.poll() is None:
+                    return self._process
+                self._process = None
+            env = {key: value for key, value in os.environ.items() if key not in {"PYTHONPATH", "PYTHONHOME"}}
+            env["PYTHONNOUSERSITE"] = "1"
+            self._process = subprocess.Popen(
+                [str(self.python), "-u", "-m", self._service_module, "--checkpoint", str(self.checkpoint),
+                 "--device", self.device, "--confidence", str(self.confidence), "--parent-pid", str(os.getpid())],
+                cwd=self.root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=None, bufsize=0,
+            )
+            return self._process
+
+    def _readline(self, process: subprocess.Popen[bytes]) -> bytes:
+        assert process.stdout is not None
+        chunks = bytearray()
+        while True:
+            with self._state_lock:
+                if self._closed:
+                    raise RuntimeError("SAM3 process client is closed")
+            readable, _, _ = select.select([process.stdout], [], [], .05)
+            if not readable:
+                continue
+            chunk = os.read(process.stdout.fileno(), 65536)
+            if not chunk:
+                return bytes(chunks)
+            chunks.extend(chunk)
+            if b"\n" in chunk:
+                return bytes(chunks).split(b"\n", 1)[0]
+
+    def segment(self, frame: RgbdFrame, phrase: str) -> Segmentation:
+        if not isinstance(frame, RgbdFrame):
+            raise TypeError("SAM3 process client requires a cached RgbdFrame")
+        if not isinstance(phrase, str) or not phrase.strip():
+            raise ValueError("segmentation phrase must be nonempty")
+        with self._call_lock:
+            process = self._start()
+            with self._state_lock:
+                self._sequence += 1
+                request_id = self._sequence
+            request = {"id": request_id, "method": "segment", "arguments": {"frame": encode_frame(frame), "phrase": phrase}}
+            try:
+                assert process.stdin is not None and process.stdout is not None
+                data = (json.dumps(request, allow_nan=False, separators=(",", ":")) + "\n").encode()
+                self._write(process, data)
+                response = self._readline(process)
+                if not response:
+                    raise RuntimeError(f"SAM3 service exited before response (exit={process.poll()})")
+                value: Any = json.loads(response)
+                if (not isinstance(value, dict) or set(value) != {"id", "result", "error"}
+                        or type(value["id"]) is not int or value["id"] != request_id):
+                    raise ValueError("mismatched SAM3 service response")
+                if value["error"] is not None:
+                    raise RuntimeError(f"SAM3 service: {value['error']}")
+                return decode_segmentation(value["result"], frame, phrase)
+            except Exception:
+                try:
+                    self.close()
+                except Exception:
+                    # Preserve the request's first failure; cleanup is best effort.
+                    pass
+                raise
+
+    def close(self) -> None:
+        with self._state_lock:
+            self._closed = True
+            process, self._process = self._process, None
+        if process is None:
+            return
+        if process.poll() is None:
+            try:
+                process.terminate()
+            except ProcessLookupError:
+                pass
+            try:
+                process.wait(timeout=2.)
+            except subprocess.TimeoutExpired:
+                try:
+                    process.kill()
+                except ProcessLookupError:
+                    pass
+                process.wait(timeout=2.)
+        # A concurrently blocked buffered write/read owns the stream's internal
+        # lock. Do not wait for it here: process termination unblocks the caller,
+        # which then releases its local streams while surfacing its first error.
+        acquired = self._call_lock.acquire(blocking=False)
+        if not acquired:
+            # BufferedReader/Writer.close can wait on the active call's internal
+            # lock. Closing the underlying descriptors interrupts that read/write.
+            for stream in (process.stdin, process.stdout):
+                if stream is not None:
+                    try:
+                        os.close(stream.fileno())
+                    except OSError:
+                        pass
+            return
+        try:
+            for stream in (process.stdin, process.stdout):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except BrokenPipeError:
+                        pass
+        finally:
+            self._call_lock.release()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()

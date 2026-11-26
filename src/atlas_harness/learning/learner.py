@@ -58,7 +58,6 @@ class FastLearner:
     FORMAT_VERSION = 2
     _NUMERIC_CONFIG_FIELDS = (
         "prior_scale", "residual_limit", "residual_rate_limit",
-        "hand_spacing_min", "hand_spacing_max",
     )
 
     def __init__(self, config: FastConfig, *, device: str | torch.device = "cpu", scope: str = "") -> None:
@@ -152,11 +151,9 @@ class FastLearner:
                     n, u, delta,
                     residual_limit=self.config.residual_limit,
                     rate_limit=self.config.residual_rate_limit,
-                    spacing_min=self.config.hand_spacing_min,
-                    spacing_max=self.config.hand_spacing_max,
                 )
                 if bool(impossible.any()):
-                    raise ValueError("learner rollout cannot satisfy residual hand-spacing constraints")
+                    raise ValueError("learner rollout has nonfinite arithmetic or infeasible residual bounds")
                 x = n + next_u
                 # Each member provides a differentiable hypothesis; optimizing their mean
                 # does not expose simulator state or train the frozen base controller.

@@ -134,6 +134,11 @@ class TaskPackage:
     manifest: Path | None
     robot_config_path: Path | None = None
 
+    @property
+    def simulator_backend(self) -> str:
+        """Selected simulator without importing its native implementation."""
+        return self.simulation_config.get("simulator_backend", "isaac")
+
     def inspect(self) -> dict:
         paths = {}
         if self.reference_config is not None:
@@ -146,12 +151,13 @@ class TaskPackage:
         simulation = self.simulation_config
         if self.robot_config_path is not None:
             paths["robot_profile"] = self.robot_config_path
-        for key in ("usd", "body_config", "hand_config", "urdf"):
+        for key in ("usd", "mjcf", "body_config", "hand_config", "urdf"):
             if key in simulation["robot"]:
                 paths[f"robot_{key}"] = Path(simulation["robot"][key])
         for name, value in simulation.get("required_assets", {}).items():
             paths[f"asset:{name}"] = Path(value)
         return {"task": self.definition.public_context(), "config_path": str(self.config_path),
+                "simulator_backend": self.simulator_backend,
                 "plugin": simulation["root_plugin"],
                 "compile_mode": "sparse_semantic" if self.definition.control_mode in {1, 2} else ("demo" if self.manifest else "reference_only"),
                 "reference_inputs": "unused for sparse control mode" if self.definition.control_mode in {1, 2} else "required",
@@ -179,9 +185,12 @@ def load_task_package(path: str | Path, *, project_root: str | Path,
     allowed = {"schema_version", "id", "source_task_id", "dataset_alias", "instruction", "revision",
                "root_plugin", "legacy_box", "semantics", "execution", "capabilities", "inputs",
                "arena_asset_root", "required_assets", "robot", "physics", "scene", "randomization",
-               "camera", "internal_physical_success", "plugin_config", "control_mode"}
+               "camera", "internal_physical_success", "plugin_config", "control_mode", "simulator_backend"}
     if set(raw) - allowed:
         raise ValueError(f"unknown task fields: {sorted(set(raw) - allowed)}")
+    backend = raw.get("simulator_backend", "isaac")
+    if backend not in {"isaac", "mujoco"}:
+        raise ValueError("task simulator_backend must be 'isaac' or 'mujoco'")
     plugin = raw.get("root_plugin")
     if not isinstance(plugin, str) or not re.fullmatch(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*", plugin):
         raise ValueError("root_plugin must be an explicit trusted module:function")
@@ -236,19 +245,29 @@ def load_task_package(path: str | Path, *, project_root: str | Path,
     if robot_config is not None:
         robot_profile_path = _path(robot_config, root)
         profile = yaml.safe_load(robot_profile_path.read_text(encoding="utf-8"))
-        profile_required = {"schema_version", "robot_id", "body_config", "hand_config", "asset_source", "usd", "physical"}
-        if not isinstance(profile, Mapping) or not profile_required <= set(profile) or set(profile) - profile_required - {"urdf"}:
-            raise ValueError("robot profile must declare schema_version, robot_id, body_config, hand_config, asset_source, usd, physical")
+        isaac_profile_required = {"schema_version", "robot_id", "body_config", "hand_config", "asset_source", "usd", "physical"}
+        mujoco_profile_required = {"schema_version", "simulator_backend", "robot_id", "body_config", "hand_config", "asset_source", "mjcf", "physical"}
+        if not isinstance(profile, Mapping):
+            raise ValueError("robot profile must be a mapping")
+        profile_backend = profile.get("simulator_backend", "isaac")
+        if profile_backend not in {"isaac", "mujoco"} or profile_backend != backend:
+            raise ValueError("robot profile simulator_backend must match the task backend")
+        required = mujoco_profile_required if profile_backend == "mujoco" else isaac_profile_required
+        optional = set() if profile_backend == "mujoco" else {"urdf"}
+        if not required <= set(profile) or set(profile) - required - optional:
+            fields = "simulator_backend, robot_id, body_config, hand_config, asset_source, mjcf, physical" if profile_backend == "mujoco" else "robot_id, body_config, hand_config, asset_source, usd, physical"
+            raise ValueError(f"robot profile must declare schema_version, {fields}")
         if profile["schema_version"] != 1 or not isinstance(profile["robot_id"], str) or not profile["robot_id"].strip():
             raise ValueError("robot profile requires schema_version 1 and a nonempty robot_id")
         if not isinstance(profile["physical"], Mapping) or set(profile["physical"]) != {"self_collisions"} or type(profile["physical"]["self_collisions"]) is not bool:
             raise ValueError("robot profile physical.self_collisions must be boolean")
-        profile_hardware = {key: profile[key] for key in ("body_config", "hand_config", "asset_source", "usd")}
+        hardware_keys = ("body_config", "hand_config", "asset_source", "mjcf") if profile_backend == "mujoco" else ("body_config", "hand_config", "asset_source", "usd")
+        profile_hardware = {key: profile[key] for key in hardware_keys}
         if "urdf" in profile:
             profile_hardware["urdf"] = profile["urdf"]
         robot = {**{key: value for key, value in robot.items() if key in ("initial_position_m", "initial_quaternion_wxyz")},
                  **profile_hardware, "robot_id": profile["robot_id"], "physical": dict(profile["physical"])}
-    allowed_robot = {"body_config", "hand_config", "asset_source", "usd", "urdf", "initial_position_m",
+    allowed_robot = {"body_config", "hand_config", "asset_source", "usd", "mjcf", "urdf", "initial_position_m",
                      "initial_quaternion_wxyz", "robot_id", "physical"}
     if set(robot) - allowed_robot:
         raise ValueError("unsupported robot configuration field")
@@ -259,12 +278,19 @@ def load_task_package(path: str | Path, *, project_root: str | Path,
                        for v in quaternion)
                 or not math.isclose(math.hypot(*quaternion), 1.0, rel_tol=0, abs_tol=1e-5)):
             raise ValueError("robot.initial_quaternion_wxyz must be a finite unit wxyz quaternion")
-    for name in ("body_config", "hand_config", "usd"):
+    asset_path_key = "mjcf" if backend == "mujoco" else "usd"
+    for name in ("body_config", "hand_config", asset_path_key):
         if not isinstance(robot.get(name), str) or not robot[name].strip():
             raise ValueError(f"robot requires an explicit {name} path")
         robot[name] = str(_path(robot[name], root))
-    if robot.get("asset_source") not in {"urdf", "scaletrack_revo2", "scaletrack_dex3"}:
-        raise ValueError("robot requires a supported explicit asset_source")
+    forbidden_path_key = "usd" if backend == "mujoco" else "mjcf"
+    if forbidden_path_key in robot:
+        raise ValueError(f"{backend} robot configuration must not declare {forbidden_path_key}")
+    allowed_sources = {"mjcf"} if backend == "mujoco" else {"urdf", "scaletrack_revo2", "scaletrack_dex3"}
+    if robot.get("asset_source") not in allowed_sources:
+        raise ValueError(f"{backend} robot requires a supported explicit asset_source")
+    if backend == "mujoco" and robot["asset_source"] != "mjcf":
+        raise ValueError("mujoco robot asset_source must be mjcf")
     if robot["asset_source"] == "urdf" and not robot.get("urdf"):
         raise ValueError("URDF asset source requires robot.urdf")
     if robot.get("urdf"):

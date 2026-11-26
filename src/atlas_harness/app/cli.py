@@ -245,19 +245,21 @@ def _demo_compile(a: argparse.Namespace) -> None:
 
 def _experiment(a: argparse.Namespace) -> None:
     from dataclasses import asdict
-    from atlas_harness.app.runtime import run_isaac_experiment
+    from atlas_harness.app.runtime import run_isaac_experiment, run_mujoco_experiment
     from atlas_harness.app.vlm_provider import create_model_client
 
     if a.episodes < 1:
         raise ValueError("episodes must be positive")
     compiled, config, package = _compile_demo(a)
+    run_experiment = (run_isaac_experiment if package.simulator_backend == "isaac"
+                      else run_mujoco_experiment)
     panel_factory = None
-    if not a.headless:
+    if not a.headless and package.simulator_backend == "isaac":
         # Imported/constructed only after run_isaac_experiment has launched Kit.
         def panel_factory():
             from atlas_harness.adapters.isaac_arena.model_panel import ModelOperationPanel
             return ModelOperationPanel()
-    summary = run_isaac_experiment(
+    summary = run_experiment(
         compiled, client_factory=create_model_client, client_options={"config": config},
         media_scopes=tuple(config.get("media_scope", ())), project_root=PROJECT_ROOT,
         reference_config=package.reference_config,
@@ -420,7 +422,7 @@ def build_parser() -> argparse.ArgumentParser:
     debug_mode.add_argument("--debug-only", action="store_true",
                             help="run exactly the isolated debug episode and no main learner episodes")
     debug_mode.add_argument("--no-debug", action="store_true", help="omit the separate debug episode")
-    experiment.add_argument("--headless", action="store_true", help="omit the native Isaac window and model panel")
+    experiment.add_argument("--headless", action="store_true", help="omit the selected simulator's viewer and native model panel")
     experiment.add_argument("--device", default="cuda:0")
     experiment.add_argument("--learner-device", default="cpu")
     experiment.set_defaults(func=_experiment)

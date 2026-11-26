@@ -140,9 +140,23 @@ def create_sam3_tool(*, project_root: str | Path,
     checkpoint = Path(config["checkpoint"])
     if not checkpoint.is_absolute():
         checkpoint = root / checkpoint
+    factory = segmenter_factory
+    process = config.get("process", False)
+    if not isinstance(process, bool):
+        raise ValueError("SAM3 process configuration must be boolean")
+    if process and factory is None:
+        from functools import partial
+        from atlas_harness.adapters.sam3_client import Sam3ProcessSegmenter
+        interpreter = config.get("python")
+        if not isinstance(interpreter, str) or not interpreter:
+            raise ValueError("process SAM3 configuration requires python")
+        python = Path(interpreter)
+        if not python.is_absolute():
+            python = root / python
+        factory = partial(Sam3ProcessSegmenter, python=python, project_root=root)
     return Sam3RgbdTool(
         checkpoint, device=str(config.get("device", "cuda")),
         confidence=float(config.get("confidence", .5)),
         max_depth_m=float(config.get("max_depth_m", 6.0)),
-        segmenter_factory=segmenter_factory,
+        segmenter_factory=factory,
     )

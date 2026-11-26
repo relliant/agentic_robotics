@@ -24,8 +24,6 @@ class FastConfig:
     delta_penalty: float = 0.02
     residual_limit: float = 0.12
     residual_rate_limit: float = 0.008
-    hand_spacing_min: float = 0.12
-    hand_spacing_max: float = 0.85
     exploration_attempts: int = 5
     exploration_std: float = 0.012
     pickup_hold_ticks: int = 25
@@ -50,8 +48,6 @@ class FastConfig:
                 raise ValueError(f"{name} must be positive")
         if not 0.0 <= self.relabel_probability <= 1.0:
             raise ValueError("relabel_probability must be in [0, 1]")
-        if not 0.0 < self.hand_spacing_min < self.hand_spacing_max:
-            raise ValueError("hand spacing limits are invalid")
         if not self.hidden_sizes or any(size <= 0 for size in self.hidden_sizes):
             raise ValueError("hidden_sizes must contain positive widths")
 
