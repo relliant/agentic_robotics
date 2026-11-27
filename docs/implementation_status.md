@@ -6,7 +6,18 @@
 
 **当前动作接纳规则（同日后续明确覆盖）：** 用户要求“动作不新鲜也没关系，直接接受动作”“取消所有门控”。已删除模型动作/证据年龄、辅助复核否决、抓握/支持/释放/完成前置、25 HOLD tick、阶段/手命令配对、参考支撑/后继/stop图资格和retry次数上限。保留实际来源/帧时间对应、当前episode/attempt/spec身份、动作schema、有限数值/物理范围、连续执行、背压、显式取消和跌倒终止。unknown仍是unknown，但不是项目否决动作的许可规则。后文旧规则及旧fixture仅作历史记录。修复本身没有启动Isaac/API；用户随后要求原场景全流程录像，第四次debug已实际接纳并激活1个模型动作，但在815tick/16.30秒的BIMANUAL_REACH阶段跌倒。等待参考的累计yaw未改，完整任务仍未成功；详见后文第四次运行结果。
 
-## Scene13 组合构造／reset／静态 RGB-D 已到达；准备停在深度比较方法（2026-11-27）
+## Scene13 首次全流程尝试：编译与可见初始化通过，零步 fall 退出（2026-11-27）
+
+用户后续明确要求现在试跑一次LocoManiLab ATLAS全流程。已完成一次fresh-model／Scene13原生G1-Dex3／mode2／seed17／debug-only尝试；**未跑通闭环，不能称任务成功。** [本次报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scene13-atlas-fullflow-20261127.w5jomx0_/result_analysis.md)与原始证据保留。
+
+- 真实语义编译通过，segments为空，一个归档完成的编译请求；可见viewer、组合reset、640×480RGB-D和同模型第三人称预览均到达。主线程实际选定frame0全身／冰箱可见视角，不增加episode或物理步。
+- 正常dispatcher在OBSERVE／tick0／time0以fall结束，physics0／blocked0／forward44；在线worker0、fast0、slow0、真实SAM3未调用。只读核对确认插件把canonical pelvis映射到组合后的dummy freejoint载体robot0_pelvis，其z=−0.03363037109375m；真正骨盆惯量／几何／肢体已被donor移到support下的manipulator_mount。源码推算物理骨盆约0.75937m，不是本次保存的native位姿。需修正插件具名映射及“freejoint挂在canonical pelvis”校验，保留自由根唯一性并区分物理载体；不能改spawn／阈值。尚未修复，确切生成名待验证；不是动态摔倒，也不是上次ray比较中断。
+- model_declared_finish=false，独立评价complete／geometry=false。child／supervisor退出0／0仅表示正常收尾。双原始视频各1帧PTS0，encoder／完整decode／所有PTS通过；不能冒称动作视频或0.02s物理运行。公开trace2/2完整、8条，服务未提供reasoning summary。
+- 7370输入pre/post/current在文档前逐项相同，donor clean；44份运行原件封存、无本次运行进程。只增加tmp录制/检查，未改生产实现或配置物理。v3合成FFprobe空白行误判及误报通过已纠正并保留，v4与主线程两环境合成接线检查通过，不能替代native控制验证。
+
+一次debug授权现已消耗，失败后没有自动重跑/main/hardware/Mac。旧ray诊断限制保留；下文“未启动／授权未消耗”均是这次明确请求之前的历史状态。
+
+## Scene13 组合构造／reset／静态 RGB-D 已到达；准备停在深度比较方法（2026-11-27，全流程尝试前）
 
 用户要求继续获批计划并运行一次新环境仿真。本轮在项目NumPy2.2.5／MuJoCo3.3.1环境执行一次受保护的目标准备，**真实Scene13＋G1/Dex3组合构造、seeded reset和640×480机器人RGB-D已得到，但准备整体未通过，完整debug尚未启动。** [本轮结果报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scene13-native-prepare-20261127.dtsLwFVb/result_analysis.md)。以下资源修复及更早失败段落保留当时状态，不代表组合reset现在仍未到达。
 

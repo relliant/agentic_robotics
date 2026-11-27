@@ -56,6 +56,26 @@ and lifecycle checks are distinct from real SAM3 inference.
 
 ## Verified boundary and remaining work
 
+**Latest full-flow attempt (2026-11-27):** the user explicitly requested trying
+one episode now. Fresh semantic compilation succeeded (empty segments), followed
+by native Scene13/G1-Dex3 reset, RGB-D, visible viewer and same-model spectator
+selection. The mode2 seed17 debug-only episode then terminated `fall` at tick0,
+time0, before any physics or online planning. Initial imagery is upright while
+reported root z=-.03363037109375. Read-only diagnosis confirms the plugin maps
+canonical pelvis to a dummy freejoint holder after donor composition relocates
+the physical pelvis contents under support/manipulator_mount. Correct the plugin's
+body mapping and existing freejoint validation to distinguish those bodies, not
+gains, fall threshold or spawn height. The exact generated carrier name remains
+to be validated; source-derived physical-pelvis z≈.75937 is not a saved native pose. Model finish and independent
+geometry are both false.44 forwards/0 steps, fast/slow/online workers0, no SAM3
+inference. Both originals contain only frame0 and pass full decode/PTS checks;
+2/2 public archives are complete (8records).7370 inputs remained identical before
+documentation, donor clean,44 native run files sealed. The single debug
+permission is consumed: no automatic repeat or production repair occurred.
+[Run report](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scene13-atlas-fullflow-20261127.w5jomx0_/result_analysis.md).
+The earlier ray-comparison limitation and failed recorder v3 evidence remain.
+All no-debug statements below describe preparation before this later request.
+
 **Latest native preparation (2026-11-27):** one guarded target launch in this
 environment constructed Scene13+G1/Dex3, performed native seeded reset on the
 same model/data, and captured640×480 robot RGB-D at time0. All307200 depth pixels

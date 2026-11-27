@@ -321,6 +321,74 @@ class LocoManiLabOpenFridgePlugin:
             raise ValueError(f"native Scene13 model is missing {kind} {native_name}")
         return native_name
 
+    def _body_id(self, model, mj, name: str) -> int:
+        body_id = int(mj.mj_name2id(model, mj.mjtObj.mjOBJ_BODY, name))
+        if body_id < 0:
+            raise ValueError(f"native Scene13 model is missing body {name}")
+        return body_id
+
+    @staticmethod
+    def _ancestor_chain(model, body_id: int) -> tuple[int, ...]:
+        """Return ``body_id`` through the world body, rejecting malformed loops."""
+        chain, seen = [], set()
+        while body_id:
+            if body_id in seen:
+                raise ValueError("Scene13 native body hierarchy contains a cycle")
+            seen.add(body_id)
+            chain.append(body_id)
+            body_id = int(model.body_parentid[body_id])
+        return tuple(chain)
+
+    @staticmethod
+    def _body_has_joint(model, body_id: int) -> bool:
+        return any(int(owner) == body_id for owner in model.jnt_bodyid)
+
+    def _validate_pelvis_topology(self, model, mj) -> tuple[str, str]:
+        """Resolve the physical pelvis separately from its freejoint holder."""
+        robot_model = self._env.robots[0].robot_model
+        support_name = robot_model.base.correct_naming("support")
+        root_name = robot_model.root_body
+        mount_name = "manipulator_mount"
+        support_id = self._body_id(model, mj, support_name)
+        root_id = self._body_id(model, mj, root_name)
+        mount_id = self._body_id(model, mj, mount_name)
+        if support_id == root_id:
+            raise ValueError("Scene13 support must be below the freejoint holder")
+        if int(model.body_parentid[mount_id]) != support_id:
+            raise ValueError("Scene13 manipulator_mount must be a direct child of support")
+        if self._body_has_joint(model, mount_id):
+            raise ValueError("Scene13 manipulator_mount must be fixed")
+        if not np.allclose(model.body_pos[mount_id], 0.0, rtol=0, atol=1e-12):
+            raise ValueError("Scene13 manipulator_mount must be coincident with support")
+        mount_quat = np.asarray(model.body_quat[mount_id], dtype=float)
+        if not (np.allclose(mount_quat, (1.0, 0.0, 0.0, 0.0), rtol=0, atol=1e-12)
+                or np.allclose(mount_quat, (-1.0, 0.0, 0.0, 0.0), rtol=0, atol=1e-12)):
+            raise ValueError("Scene13 manipulator_mount must have identity local orientation")
+
+        support_chain = self._ancestor_chain(model, support_id)
+        if root_id not in support_chain:
+            raise ValueError("Scene13 support is not descended from the freejoint holder")
+        for body_id in support_chain[:support_chain.index(root_id)]:
+            if self._body_has_joint(model, body_id):
+                raise ValueError("Scene13 freejoint holder to support path must be fixed")
+
+        free_type = int(mj.mjtJoint.mjJNT_FREE)
+        free_joints = [joint for joint in range(int(model.njnt))
+                       if int(model.jnt_type[joint]) == free_type]
+        root_free_joints = [joint for joint in free_joints if int(model.jnt_bodyid[joint]) == root_id]
+        if len(root_free_joints) != 1:
+            raise ValueError("Scene13 freejoint holder must own exactly one free joint")
+        root_subtree = {body_id for body_id in range(1, int(model.nbody))
+                        if root_id in self._ancestor_chain(model, body_id)}
+        if any(int(model.jnt_bodyid[joint]) in root_subtree for joint in free_joints if joint not in root_free_joints):
+            raise ValueError("Scene13 robot subtree has an extra free joint")
+
+        for bare_name in ("left_hip_pitch_link", "right_hip_pitch_link", "waist_yaw_link"):
+            child_id = self._body_id(model, mj, self._native_name(model, mj, "mjOBJ_BODY", bare_name))
+            if int(model.body_parentid[child_id]) != mount_id:
+                raise ValueError(f"Scene13 physical pelvis anatomy parent mismatch: {bare_name}")
+        return support_name, root_name
+
     def validate_model(self, model, mj):
         if self._model is not None and model is not self._model:
             raise ValueError("Scene13 validation requires the donor-owned native model")
@@ -339,18 +407,16 @@ class LocoManiLabOpenFridgePlugin:
         self.body_name_map = {
             name: self._native_name(model, mj, "mjOBJ_BODY", name) for name in self.canonical_body_names
         }
-        native_root = self.body_name_map[self.root_body_name]
-        root_id = int(mj.mj_name2id(model, mj.mjtObj.mjOBJ_BODY, native_root))
-        free_joints = [joint for joint in range(int(model.njnt))
-                       if int(model.jnt_bodyid[joint]) == root_id
-                       and int(model.jnt_type[joint]) == int(mj.mjtJoint.mjJNT_FREE)]
-        if len(free_joints) != 1:
-            raise ValueError("Scene13 G1 must retain exactly one free root joint")
+        support_name, _root_name = self._validate_pelvis_topology(model, mj)
+        self.body_name_map[self.root_body_name] = support_name
         self.camera_name = self._native_name(model, mj, "mjOBJ_CAMERA", _HEAD_CAMERA)
         if len(set(self.joint_name_map.values())) != len(self.canonical_joint_names):
             raise ValueError("Scene13 canonical joint map is not one-to-one")
         if len(set(self.body_name_map.values())) != len(self.canonical_body_names):
             raise ValueError("Scene13 canonical body map is not one-to-one")
+        body_ids = [self._body_id(model, mj, name) for name in self.body_name_map.values()]
+        if len(set(body_ids)) != len(self.canonical_body_names):
+            raise ValueError("Scene13 canonical body IDs are not one-to-one")
 
     def randomize_episode(self, model, data, *, seed):
         seed = _uint64(seed, "Scene13 episode seed")
