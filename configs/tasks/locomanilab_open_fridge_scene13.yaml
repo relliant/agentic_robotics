@@ -1,0 +1,734 @@
+schema_version: 3
+id: Atlas-Open-Fridge-G129-Dex3-LocoManiLab-Scene13-v0
+source_task_id: IThorKitchenOpenFridge_scene13
+dataset_alias: IThorKitchenOpenFridge_scene13
+instruction: Open the refrigerator.
+revision: 1
+root_plugin: atlas_harness.adapters.mujoco.tasks.locomanilab_open_fridge:create_task_plugin
+legacy_box: false
+arena_asset_root: .
+required_assets:
+  scene_mjcf: assets/locomanilab/scene13/scenes/ithor/FloorPlan13_physics.xml
+  asset_receipt: assets/locomanilab/scene13/scene13_asset_provenance.json
+  native_robot_mjcf: third_party/humanoid_benchmark/robosuite_src/robosuite/models/assets/robots/g1/robot.xml
+robot:
+  body_config: configs/robots/g1_body.yaml
+  hand_config: configs/robots/locomanilab_dex3.yaml
+  asset_source: mjcf
+  mjcf: third_party/humanoid_benchmark/robosuite_src/robosuite/models/assets/robots/g1/robot.xml
+  robot_id: locomanilab_g1_dex3_mujoco
+  physical:
+    self_collisions: true
+    native_joint_dynamics:
+      left_hip_pitch_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -2.5307
+        - 2.8798
+        joint_force_range:
+        - -88.0
+        - 88.0
+        ctrlrange:
+        - -88.0
+        - 88.0
+        effort_limit: 88.0
+      left_hip_roll_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -0.5236
+        - 2.9671
+        joint_force_range:
+        - -88.0
+        - 88.0
+        ctrlrange:
+        - -88.0
+        - 88.0
+        effort_limit: 88.0
+      left_hip_yaw_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -2.7576
+        - 2.7576
+        joint_force_range:
+        - -88.0
+        - 88.0
+        ctrlrange:
+        - -88.0
+        - 88.0
+        effort_limit: 88.0
+      left_knee_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -0.087267
+        - 2.8798
+        joint_force_range:
+        - -139.0
+        - 139.0
+        ctrlrange:
+        - -139.0
+        - 139.0
+        effort_limit: 139.0
+      left_ankle_pitch_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -0.87267
+        - 0.5236
+        joint_force_range:
+        - -50.0
+        - 50.0
+        ctrlrange:
+        - -50.0
+        - 50.0
+        effort_limit: 50.0
+      left_ankle_roll_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -0.2618
+        - 0.2618
+        joint_force_range:
+        - -50.0
+        - 50.0
+        ctrlrange:
+        - -50.0
+        - 50.0
+        effort_limit: 50.0
+      right_hip_pitch_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -2.5307
+        - 2.8798
+        joint_force_range:
+        - -88.0
+        - 88.0
+        ctrlrange:
+        - -88.0
+        - 88.0
+        effort_limit: 88.0
+      right_hip_roll_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -2.9671
+        - 0.5236
+        joint_force_range:
+        - -88.0
+        - 88.0
+        ctrlrange:
+        - -88.0
+        - 88.0
+        effort_limit: 88.0
+      right_hip_yaw_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -2.7576
+        - 2.7576
+        joint_force_range:
+        - -88.0
+        - 88.0
+        ctrlrange:
+        - -88.0
+        - 88.0
+        effort_limit: 88.0
+      right_knee_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -0.087267
+        - 2.8798
+        joint_force_range:
+        - -139.0
+        - 139.0
+        ctrlrange:
+        - -139.0
+        - 139.0
+        effort_limit: 139.0
+      right_ankle_pitch_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -0.87267
+        - 0.5236
+        joint_force_range:
+        - -50.0
+        - 50.0
+        ctrlrange:
+        - -50.0
+        - 50.0
+        effort_limit: 50.0
+      right_ankle_roll_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -0.2618
+        - 0.2618
+        joint_force_range:
+        - -50.0
+        - 50.0
+        ctrlrange:
+        - -50.0
+        - 50.0
+        effort_limit: 50.0
+      waist_yaw_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -2.618
+        - 2.618
+        joint_force_range:
+        - -88.0
+        - 88.0
+        ctrlrange:
+        - -88.0
+        - 88.0
+        effort_limit: 88.0
+      waist_roll_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -0.52
+        - 0.52
+        joint_force_range:
+        - -50.0
+        - 50.0
+        ctrlrange:
+        - -50.0
+        - 50.0
+        effort_limit: 50.0
+      waist_pitch_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -0.52
+        - 0.52
+        joint_force_range:
+        - -50.0
+        - 50.0
+        ctrlrange:
+        - -50.0
+        - 50.0
+        effort_limit: 50.0
+      left_shoulder_pitch_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -3.0892
+        - 2.6704
+        joint_force_range:
+        - -25.0
+        - 25.0
+        ctrlrange:
+        - -25.0
+        - 25.0
+        effort_limit: 25.0
+      left_shoulder_roll_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -1.5882
+        - 2.2515
+        joint_force_range:
+        - -25.0
+        - 25.0
+        ctrlrange:
+        - -25.0
+        - 25.0
+        effort_limit: 25.0
+      left_shoulder_yaw_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -2.618
+        - 2.618
+        joint_force_range:
+        - -25.0
+        - 25.0
+        ctrlrange:
+        - -25.0
+        - 25.0
+        effort_limit: 25.0
+      left_elbow_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -1.0472
+        - 2.0944
+        joint_force_range:
+        - -25.0
+        - 25.0
+        ctrlrange:
+        - -25.0
+        - 25.0
+        effort_limit: 25.0
+      left_wrist_roll_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -1.97222
+        - 1.97222
+        joint_force_range:
+        - -25.0
+        - 25.0
+        ctrlrange:
+        - -25.0
+        - 25.0
+        effort_limit: 25.0
+      left_wrist_pitch_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.1
+        stiffness: 0.0
+        joint_range:
+        - -1.61443
+        - 1.61443
+        joint_force_range:
+        - -5.0
+        - 5.0
+        ctrlrange:
+        - -5.0
+        - 5.0
+        effort_limit: 5.0
+      left_wrist_yaw_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.1
+        stiffness: 0.0
+        joint_range:
+        - -1.61443
+        - 1.61443
+        joint_force_range:
+        - -5.0
+        - 5.0
+        ctrlrange:
+        - -5.0
+        - 5.0
+        effort_limit: 5.0
+      right_shoulder_pitch_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -3.0892
+        - 2.6704
+        joint_force_range:
+        - -25.0
+        - 25.0
+        ctrlrange:
+        - -25.0
+        - 25.0
+        effort_limit: 25.0
+      right_shoulder_roll_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -2.2515
+        - 1.5882
+        joint_force_range:
+        - -25.0
+        - 25.0
+        ctrlrange:
+        - -25.0
+        - 25.0
+        effort_limit: 25.0
+      right_shoulder_yaw_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -2.618
+        - 2.618
+        joint_force_range:
+        - -25.0
+        - 25.0
+        ctrlrange:
+        - -25.0
+        - 25.0
+        effort_limit: 25.0
+      right_elbow_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -1.0472
+        - 2.0944
+        joint_force_range:
+        - -25.0
+        - 25.0
+        ctrlrange:
+        - -25.0
+        - 25.0
+        effort_limit: 25.0
+      right_wrist_roll_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.2
+        stiffness: 0.0
+        joint_range:
+        - -1.97222
+        - 1.97222
+        joint_force_range:
+        - -25.0
+        - 25.0
+        ctrlrange:
+        - -25.0
+        - 25.0
+        effort_limit: 25.0
+      right_wrist_pitch_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.1
+        stiffness: 0.0
+        joint_range:
+        - -1.61443
+        - 1.61443
+        joint_force_range:
+        - -5.0
+        - 5.0
+        ctrlrange:
+        - -5.0
+        - 5.0
+        effort_limit: 5.0
+      right_wrist_yaw_joint:
+        armature: 0.01
+        damping: 0.05
+        frictionloss: 0.1
+        stiffness: 0.0
+        joint_range:
+        - -1.61443
+        - 1.61443
+        joint_force_range:
+        - -5.0
+        - 5.0
+        ctrlrange:
+        - -5.0
+        - 5.0
+        effort_limit: 5.0
+      left_hand_thumb_0_joint:
+        armature: 0.01
+        damping: 0.01
+        frictionloss: 0.1
+        stiffness: 0.0
+        joint_range:
+        - -1.0472
+        - 1.0472
+        joint_force_range:
+        - -2.45
+        - 2.45
+        ctrlrange:
+        - -2.45
+        - 2.45
+        effort_limit: 2.45
+      left_hand_thumb_1_joint:
+        armature: 0.01
+        damping: 0.01
+        frictionloss: 0.1
+        stiffness: 0.0
+        joint_range:
+        - -0.724312
+        - 1.0472
+        joint_force_range:
+        - -1.4
+        - 1.4
+        ctrlrange:
+        - -0.7
+        - 0.7
+        effort_limit: 0.7
+      left_hand_thumb_2_joint:
+        armature: 0.01
+        damping: 0.01
+        frictionloss: 0.1
+        stiffness: 0.0
+        joint_range:
+        - 0.0
+        - 1.74533
+        joint_force_range:
+        - -1.4
+        - 1.4
+        ctrlrange:
+        - -0.7
+        - 0.7
+        effort_limit: 0.7
+      left_hand_middle_0_joint:
+        armature: 0.01
+        damping: 0.01
+        frictionloss: 0.1
+        stiffness: 0.0
+        joint_range:
+        - -1.5708
+        - 0.0
+        joint_force_range:
+        - -1.4
+        - 1.4
+        ctrlrange:
+        - -0.7
+        - 0.7
+        effort_limit: 0.7
+      left_hand_middle_1_joint:
+        armature: 0.01
+        damping: 0.01
+        frictionloss: 0.1
+        stiffness: 0.0
+        joint_range:
+        - -1.74533
+        - 0.0
+        joint_force_range:
+        - -1.4
+        - 1.4
+        ctrlrange:
+        - -0.7
+        - 0.7
+        effort_limit: 0.7
+      left_hand_index_0_joint:
+        armature: 0.01
+        damping: 0.01
+        frictionloss: 0.1
+        stiffness: 0.0
+        joint_range:
+        - -1.5708
+        - 0.0
+        joint_force_range:
+        - -1.4
+        - 1.4
+        ctrlrange:
+        - -0.7
+        - 0.7
+        effort_limit: 0.7
+      left_hand_index_1_joint:
+        armature: 0.01
+        damping: 0.01
+        frictionloss: 0.1
+        stiffness: 0.0
+        joint_range:
+        - -1.74533
+        - 0.0
+        joint_force_range:
+        - -1.4
+        - 1.4
+        ctrlrange:
+        - -0.7
+        - 0.7
+        effort_limit: 0.7
+      right_hand_thumb_0_joint:
+        armature: 0.01
+        damping: 0.01
+        frictionloss: 0.1
+        stiffness: 0.0
+        joint_range:
+        - -1.0472
+        - 1.0472
+        joint_force_range:
+        - -2.45
+        - 2.45
+        ctrlrange:
+        - -2.45
+        - 2.45
+        effort_limit: 2.45
+      right_hand_thumb_1_joint:
+        armature: 0.01
+        damping: 0.01
+        frictionloss: 0.1
+        stiffness: 0.0
+        joint_range:
+        - -1.0472
+        - 0.724312
+        joint_force_range:
+        - -1.4
+        - 1.4
+        ctrlrange:
+        - -0.7
+        - 0.7
+        effort_limit: 0.7
+      right_hand_thumb_2_joint:
+        armature: 0.01
+        damping: 0.01
+        frictionloss: 0.1
+        stiffness: 0.0
+        joint_range:
+        - -1.74533
+        - 0.0
+        joint_force_range:
+        - -1.4
+        - 1.4
+        ctrlrange:
+        - -0.7
+        - 0.7
+        effort_limit: 0.7
+      right_hand_middle_0_joint:
+        armature: 0.01
+        damping: 0.01
+        frictionloss: 0.1
+        stiffness: 0.0
+        joint_range:
+        - 0.0
+        - 1.5708
+        joint_force_range:
+        - -1.4
+        - 1.4
+        ctrlrange:
+        - -0.7
+        - 0.7
+        effort_limit: 0.7
+      right_hand_middle_1_joint:
+        armature: 0.01
+        damping: 0.01
+        frictionloss: 0.1
+        stiffness: 0.0
+        joint_range:
+        - 0.0
+        - 1.74533
+        joint_force_range:
+        - -1.4
+        - 1.4
+        ctrlrange:
+        - -0.7
+        - 0.7
+        effort_limit: 0.7
+      right_hand_index_0_joint:
+        armature: 0.01
+        damping: 0.01
+        frictionloss: 0.1
+        stiffness: 0.0
+        joint_range:
+        - 0.0
+        - 1.5708
+        joint_force_range:
+        - -1.4
+        - 1.4
+        ctrlrange:
+        - -0.7
+        - 0.7
+        effort_limit: 0.7
+      right_hand_index_1_joint:
+        armature: 0.01
+        damping: 0.01
+        frictionloss: 0.1
+        stiffness: 0.0
+        joint_range:
+        - 0.0
+        - 1.74533
+        joint_force_range:
+        - -1.4
+        - 1.4
+        ctrlrange:
+        - -0.7
+        - 0.7
+        effort_limit: 0.7
+physics:
+  dt_s: 0.001
+  substeps_per_control_tick: 20
+  control_dt_s: 0.02
+camera:
+  width: 640
+  height: 480
+  convention: ros
+  data_types:
+  - rgb
+  - depth
+  update_period_s: 0.02
+plugin_config:
+  expected_donor_commit: 2f96b798aa85e32444db582f4ca9bfdefe79c7f3
+  expected_assets_receipt_sha256: d82d72c5e62e7faca9c30f3e530ecf958ba0a60d3dc16d06d07b0fa51d74d76b
+  native_asset_root: assets/locomanilab/scene13
+semantics:
+  entities:
+    refrigerator: the refrigerator in the kitchen scene
+  completion_phrase: the refrigerator is open
+  objectives:
+  - Open the refrigerator in the native Scene13 kitchen.
+  predicates:
+    refrigerator_open:
+      description: The identified refrigerator is open.
+      entities:
+      - refrigerator
+  outcomes:
+    done: {}
+  revision_fields:
+  - entities
+  - completion_phrase
+execution:
+  initial_stage: OBSERVE
+  initial_hand_stages:
+    left: open
+    right: open
+  default_attempt_kind: open_refrigerator
+  learning_attempt_kinds:
+  - open_refrigerator
+  completion_outcome: done
+  profiles:
+    tracking:
+      adaptation: false
+    manipulate:
+      adaptation: true
+capabilities:
+  body_dof: 29
+  tcp_sides:
+  - left
+  - right
+  hand_modes:
+    left:
+    - open
+    - preshape
+    - close
+    - carry
+    - release
+    right:
+    - open
+    - preshape
+    - close
+    - carry
+    - release
+inputs: {}
+control_mode: 2
+simulator_backend: mujoco

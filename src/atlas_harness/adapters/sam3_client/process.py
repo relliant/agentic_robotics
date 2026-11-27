@@ -35,6 +35,15 @@ class Sam3ProcessSegmenter:
         self._call_lock = threading.Lock()
         self._state_lock = threading.Lock()
 
+    @staticmethod
+    def _reap_streams(process: subprocess.Popen[bytes]) -> None:
+        for stream in (process.stdin, process.stdout):
+            if stream is not None:
+                try:
+                    stream.close()
+                except BrokenPipeError:
+                    pass
+
     def _start(self) -> subprocess.Popen[bytes]:
         with self._state_lock:
             if self._closed:
@@ -42,7 +51,10 @@ class Sam3ProcessSegmenter:
             if self._process is not None:
                 if self._process.poll() is None:
                     return self._process
-                self._process = None
+                exited, self._process = self._process, None
+                self._reap_streams(exited)
+                self._closed = True
+                raise RuntimeError(f"SAM3 service exited unexpectedly (exit={exited.returncode})")
             env = {key: value for key, value in os.environ.items() if key not in {"PYTHONPATH", "PYTHONHOME"}}
             env["PYTHONNOUSERSITE"] = "1"
             self._process = subprocess.Popen(
@@ -51,6 +63,18 @@ class Sam3ProcessSegmenter:
                 cwd=self.root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=None, bufsize=0,
             )
             return self._process
+
+    def _write(self, process: subprocess.Popen[bytes], data: bytes) -> None:
+        assert process.stdin is not None
+        sent = 0
+        while sent < len(data):
+            with self._state_lock:
+                if self._closed:
+                    raise RuntimeError("SAM3 process client is closed")
+            _, writable, _ = select.select([], [process.stdin], [], .05)
+            if not writable:
+                continue
+            sent += os.write(process.stdin.fileno(), data[sent:])
 
     def _readline(self, process: subprocess.Popen[bytes]) -> bytes:
         assert process.stdout is not None
@@ -136,12 +160,7 @@ class Sam3ProcessSegmenter:
                         pass
             return
         try:
-            for stream in (process.stdin, process.stdout):
-                if stream is not None:
-                    try:
-                        stream.close()
-                    except BrokenPipeError:
-                        pass
+            self._reap_streams(process)
         finally:
             self._call_lock.release()
 

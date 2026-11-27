@@ -1,0 +1,409 @@
+"""Scene13-local passive native LocoManiLab lifecycle.
+
+This module deliberately has no donor, MuJoCo, Torch, or renderer imports at
+module import time.  ``construct_native_scene`` is the sole native boundary;
+it constructs the donor-owned model/data pair and the adapter remains the only
+physics stepper afterwards.
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import random
+import subprocess
+from typing import Mapping
+
+import numpy as np
+
+
+_BODY29 = (
+    "left_hip_pitch_joint", "left_hip_roll_joint", "left_hip_yaw_joint",
+    "left_knee_joint", "left_ankle_pitch_joint", "left_ankle_roll_joint",
+    "right_hip_pitch_joint", "right_hip_roll_joint", "right_hip_yaw_joint",
+    "right_knee_joint", "right_ankle_pitch_joint", "right_ankle_roll_joint",
+    "waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint",
+    "left_shoulder_pitch_joint", "left_shoulder_roll_joint", "left_shoulder_yaw_joint",
+    "left_elbow_joint", "left_wrist_roll_joint", "left_wrist_pitch_joint",
+    "left_wrist_yaw_joint", "right_shoulder_pitch_joint", "right_shoulder_roll_joint",
+    "right_shoulder_yaw_joint", "right_elbow_joint", "right_wrist_roll_joint",
+    "right_wrist_pitch_joint", "right_wrist_yaw_joint",
+)
+_HAND14 = (
+    "left_hand_thumb_0_joint", "left_hand_thumb_1_joint", "left_hand_thumb_2_joint",
+    "left_hand_middle_0_joint", "left_hand_middle_1_joint", "left_hand_index_0_joint",
+    "left_hand_index_1_joint", "right_hand_thumb_0_joint", "right_hand_thumb_1_joint",
+    "right_hand_thumb_2_joint", "right_hand_middle_0_joint", "right_hand_middle_1_joint",
+    "right_hand_index_0_joint", "right_hand_index_1_joint",
+)
+_SELECTED14 = (
+    "pelvis", "left_hip_roll_link", "left_knee_link", "left_ankle_roll_link",
+    "right_hip_roll_link", "right_knee_link", "right_ankle_roll_link", "torso_link",
+    "left_shoulder_roll_link", "left_elbow_link", "left_wrist_yaw_link",
+    "right_shoulder_roll_link", "right_elbow_link", "right_wrist_yaw_link",
+)
+_HEAD_CAMERA = "head_camera"
+
+
+def _uint64(value, label):
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 0xFFFFFFFFFFFFFFFF:
+        raise ValueError(f"{label} must be a uint64")
+    return int(value)
+
+
+def _project_root(robot: Mapping) -> Path:
+    root = Path(robot["project_root"]).resolve()
+    if not (root / "third_party/humanoid_benchmark").is_dir():
+        raise ValueError("Scene13 requires the fixed project humanoid_benchmark donor")
+    return root
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+@contextmanager
+def _legacy_rng(seed: int):
+    """Give any donor legacy-RNG use an episode seed without leaking global state."""
+    numpy_state, python_state = np.random.get_state(), random.getstate()
+    legacy_seed = seed & 0xFFFFFFFF
+    np.random.seed(legacy_seed)
+    random.seed(legacy_seed)
+    try:
+        yield
+    finally:
+        np.random.set_state(numpy_state)
+        random.setstate(python_state)
+
+
+class LocoManiLabOpenFridgePlugin:
+    """Own one native Scene13 environment without creating a donor controller."""
+
+    physics_dt_s = 0.001
+    substeps_per_control_tick = 20
+    root_body_name = "pelvis"
+    canonical_joint_names = _BODY29 + _HAND14
+    canonical_body_names = _SELECTED14
+    camera_name: str | None = None
+    joint_name_map: dict[str, str]
+    body_name_map: dict[str, str]
+    actuator_names: dict[str, str]
+
+    def __init__(self, task: Mapping, robot: Mapping):
+        self.task, self.robot = task, robot
+        config = task.get("plugin_config", {})
+        if not isinstance(config, Mapping):
+            raise TypeError("Scene13 plugin_config must be a mapping")
+        for key in ("expected_donor_commit", "expected_assets_receipt_sha256", "native_asset_root"):
+            value = config.get(key)
+            if value is not None and (not isinstance(value, str) or not value):
+                raise ValueError(f"Scene13 {key} must be a nonempty string when provided")
+        self._root = _project_root(robot)
+        physics = task["physics"]
+        if (physics["dt_s"], physics["substeps_per_control_tick"], physics["control_dt_s"]) != (.001, 20, .02):
+            raise ValueError("Scene13 requires 1 ms × 20 / 50 Hz stepping")
+        donor_xml = self._root / "third_party/humanoid_benchmark/robosuite_src/robosuite/models/assets/robots/g1/robot.xml"
+        if Path(robot["mjcf_path"]).resolve() != donor_xml.resolve():
+            raise ValueError("Scene13 requires the selected fixed native G1 robot.xml")
+        if robot["physical"]["self_collisions"] is not True:
+            raise ValueError("Scene13 preserves native G1 self-collisions")
+        self._preflight_provenance(config)
+        if tuple(robot["body"]["joint_names"]) != _BODY29:
+            raise ValueError("Scene13 requires the canonical ScaleBFM body29 joint order")
+        hand_names = tuple(
+            name for side in ("left", "right") for name in robot["hand"]["hands"][side]["joint_names"]
+        )
+        if len(hand_names) != 14 or len(set(hand_names)) != 14 or set(hand_names) != set(_HAND14):
+            raise ValueError("Scene13 requires the exact independent Dex3 hand14 name set")
+        self.plugin_config = dict(config)
+        self._env = None
+        self._mj = None
+        self._model = self._data = None
+        self._closed = False
+        self._success_started_at: float | None = None
+        self._last_control_time: float | None = None
+        self.joint_name_map = {}
+        self.body_name_map = {}
+        self.actuator_names = {}
+
+    def _preflight_provenance(self, config: Mapping):
+        donor = self._root / "third_party/humanoid_benchmark"
+        revision = subprocess.run(
+            ["git", "-C", str(donor), "rev-parse", "HEAD"],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        expected_revision = config.get("expected_donor_commit", "2f96b798aa85e32444db582f4ca9bfdefe79c7f3")
+        if revision != expected_revision:
+            raise ValueError(f"Scene13 donor revision mismatch: expected {expected_revision}, got {revision}")
+        source_root = donor / "robocasa"
+        required_source = source_root / "environments/ithor_kitchen/tasks/atomic/articulation.py"
+        if not required_source.is_file():
+            raise FileNotFoundError(f"Scene13 donor source is missing: {required_source}")
+        installed_spec = importlib.util.find_spec("robocasa")
+        if installed_spec is None or not installed_spec.submodule_search_locations:
+            raise RuntimeError("Scene13 requires the installed isolated robocasa package")
+        installed_root = Path(next(iter(installed_spec.submodule_search_locations))).resolve()
+        if installed_root == source_root.resolve():
+            raise RuntimeError("Scene13 must use the normal installed robocasa package, not the donor source path")
+        installed_task_source = installed_root / "environments/ithor_kitchen/tasks/atomic/articulation.py"
+        if not installed_task_source.is_file() or _sha256(installed_task_source) != _sha256(required_source):
+            raise RuntimeError("installed Robocasa Scene13 lifecycle differs from the fixed donor source")
+        installed_assets = installed_root / "models/assets"
+        if not (installed_assets / "scenes/ithor/FloorPlan13_physics.xml").is_file():
+            raise FileNotFoundError("installed Robocasa package lacks the Scene13 native asset layout")
+        asset_root = self._root / "assets/locomanilab/scene13"
+        requested_root = config.get("native_asset_root")
+        if requested_root is not None and (self._root / requested_root).resolve() != asset_root:
+            raise ValueError("Scene13 supports only the fixed project asset root; path overrides are forbidden")
+        receipt = asset_root / "scene13_asset_provenance.json"
+        if not receipt.is_file():
+            raise FileNotFoundError(f"Scene13 asset provenance receipt is missing: {receipt}")
+        actual_receipt = _sha256(receipt)
+        expected_receipt = config.get("expected_assets_receipt_sha256")
+        if expected_receipt is not None and actual_receipt != expected_receipt:
+            raise ValueError("Scene13 asset provenance receipt SHA-256 mismatch")
+        provenance = json.loads(receipt.read_text(encoding="utf-8"))
+        if (not isinstance(provenance, Mapping)
+                or provenance.get("task") != "IThorKitchenOpenFridge_scene13"
+                or provenance.get("humanoid_benchmark", {}).get("revision") != revision):
+            raise ValueError("Scene13 asset provenance does not bind the fixed donor/task")
+        files = provenance.get("files")
+        if not isinstance(files, list) or not files:
+            raise ValueError("Scene13 asset provenance has no formal files")
+        for entry in files:
+            if not isinstance(entry, Mapping) or not isinstance(entry.get("path"), str) or not isinstance(entry.get("sha256"), str):
+                raise ValueError("Scene13 asset provenance entry is incomplete")
+            path = asset_root / entry["path"]
+            if not path.is_file() or path.stat().st_size != entry["size_bytes"] or _sha256(path) != entry["sha256"]:
+                raise ValueError(f"Scene13 formal asset is missing or changed: {path}")
+            installed = installed_assets / entry["path"]
+            if (not installed.is_file() or installed.stat().st_size != entry["size_bytes"]
+                    or _sha256(installed) != entry["sha256"]):
+                raise ValueError(f"installed Scene13 asset does not match fixed project receipt: {entry['path']}")
+        for relative in ("scenes/ithor/FloorPlan13_physics.xml", "scenes/ithor_kitchen_task_specs.yaml"):
+            installed = installed_assets / relative
+            project_copy = asset_root / relative
+            if not installed.is_file() or not project_copy.is_file() or _sha256(installed) != _sha256(project_copy):
+                raise ValueError(f"installed Scene13 asset does not match fixed project receipt: {relative}")
+
+    def construct_native_scene(self, mj):
+        """Build Scene13 once and return the donor-owned raw MuJoCo pair.
+
+        No control, action, or simulation step occurs here.  Donor ``forward``
+        calls are retained for its native model/reference/reset lifecycle.
+        """
+        if self._closed:
+            raise RuntimeError("Scene13 plugin is closed")
+        if self._model is not None:
+            return self._model, self._data
+        if mj is None or not callable(getattr(mj, "mj_name2id", None)):
+            raise TypeError("construct_native_scene requires the imported mujoco module")
+
+        env = self._construct_environment()
+        self._env, self._mj = env, mj
+        try:
+            env._load_model()
+            robot = env.robots[0]
+            from robosuite.models.base import MujocoXML
+            if (robot.name != "G1FloatingBody" or robot.robot_model.__class__.__name__ != "G1FloatingBody"
+                    or not isinstance(robot.robot_model, MujocoXML)):
+                raise RuntimeError("Scene13 did not select the donor native G1FloatingBody MuJoCoXML")
+            donor_xml = self._root / "third_party/humanoid_benchmark/robosuite_src/robosuite/models/assets/robots/g1/robot.xml"
+            if Path(robot.robot_model.file).resolve() != donor_xml.resolve():
+                raise RuntimeError("Scene13 G1 model XML differs from the fixed donor robot.xml")
+            env._initialize_sim()
+            raw_model, raw_data = env.sim.model._model, env.sim.data._data
+            raw_model.opt.timestep = self.physics_dt_s
+            self._model, self._data = raw_model, raw_data
+            self._prepare_env_for_internal_reset(env)
+            env._reset_internal()
+            if float(raw_data.time) != 0.0:
+                raise RuntimeError("native Scene13 construction unexpectedly advanced MuJoCo time")
+            self.validate_model(raw_model, mj)
+            return raw_model, raw_data
+        except Exception:
+            self.close()
+            raise
+
+    def _construct_environment(self):
+        from robocasa.environments.ithor_kitchen.tasks.atomic.articulation import IThorKitchenOpenFridge
+        from robosuite.robots.legged_robot import LeggedRobot
+        from robosuite.models.bases.leg_base_model import LegBaseModel
+        from robosuite.utils.buffers import DeltaBuffer, RingBuffer
+
+        class PassiveLeggedRobot(LeggedRobot):
+            """Source LeggedRobot reset minus only composite-controller operations."""
+
+            @property
+            def action_dim(self):
+                return 0
+
+            @property
+            def action_limits(self):
+                return np.empty(0), np.empty(0)
+
+            def control(self, action, policy_step=False):
+                raise RuntimeError("Scene13 passive robot has no donor controller; use MuJoCoAdapter only")
+
+            def reset(self, deterministic=False, rng=None):
+                if rng is None:
+                    rng = np.random.default_rng()
+                init_qpos = np.array(self.init_qpos)
+                if not deterministic:
+                    if self.initialization_noise["type"] == "gaussian":
+                        noise = rng.standard_normal(len(self.init_qpos)) * self.initialization_noise["magnitude"]
+                    elif self.initialization_noise["type"] == "uniform":
+                        noise = rng.uniform(-1.0, 1.0, len(self.init_qpos)) * self.initialization_noise["magnitude"]
+                    else:
+                        raise ValueError("Error: Invalid noise type specified. Options are 'gaussian' or 'uniform'.")
+                    init_qpos += noise
+                self.sim.data.qpos[self._ref_joint_pos_indexes] = init_qpos
+                if self.robot_model.init_base_qpos is not None:
+                    self.sim.data.qpos[self._ref_base_joint_pos_indexes] = self.robot_model.init_base_qpos
+                init_torso_qpos = self.init_torso_qpos
+                if init_torso_qpos is None:
+                    init_torso_qpos = self.robot_model.init_torso_qpos
+                if init_torso_qpos is not None:
+                    self.sim.data.qpos[self._ref_torso_joint_pos_indexes] = init_torso_qpos
+                self.base_pos = self.sim.data.get_body_xpos(self.robot_model.root_body)
+                self.base_ori = self.sim.data.get_body_xmat(self.robot_model.root_body).reshape((3, 3))
+                self.recent_qpos = DeltaBuffer(dim=len(self.joint_indexes))
+                self.recent_actions = DeltaBuffer(dim=self.action_dim)
+                self.recent_torques = DeltaBuffer(dim=len(self.joint_indexes))
+                for arm in self.arms:
+                    if self.has_gripper[arm]:
+                        if not deterministic:
+                            self.sim.data.qpos[self._ref_gripper_joint_pos_indexes[arm]] = self.gripper[arm].init_qpos
+                        self.gripper[arm].current_action = np.zeros(self.gripper[arm].dof)
+                    self.recent_ee_forcetorques[arm] = DeltaBuffer(dim=6)
+                    self.recent_ee_pose[arm] = DeltaBuffer(dim=7)
+                    self.recent_ee_vel[arm] = DeltaBuffer(dim=6)
+                    self.recent_ee_vel_buffer[arm] = RingBuffer(dim=6, length=10)
+                    self.recent_ee_acc[arm] = DeltaBuffer(dim=6)
+                if isinstance(self.robot_model.base, LegBaseModel):
+                    self.sim.data.qpos[self._ref_legs_joint_pos_indexes] = self.robot_model.base.init_qpos
+
+        class Scene13Environment(IThorKitchenOpenFridge):
+            def _load_robots(self):
+                for index, (name, config) in enumerate(zip(self.robot_names, self.robot_configs)):
+                    if name != "G1FloatingBody":
+                        raise ValueError("Scene13 native plugin requires G1FloatingBody")
+                    self.robots[index] = PassiveLeggedRobot(robot_type=name, idn=index, **config)
+                    self.robots[index].load_model()
+
+        return Scene13Environment(
+            robots="G1FloatingBody", scene_ids=13,
+            control_freq=50, hard_reset=True, load_model_on_init=False,
+            use_camera_obs=False, has_renderer=False, has_offscreen_renderer=False,
+            camera_names="agentview",
+        )
+
+    @staticmethod
+    def _prepare_env_for_internal_reset(env):
+        # BaseEnv.reset normally installs these before its first _reset_internal.
+        # We intentionally do not call reset(), because hard_reset would rebuild.
+        from collections import OrderedDict
+        env.viewer = None
+        env.viewer_get_obs = None
+        env._observables = OrderedDict()
+
+    def _native_name(self, model, mj, kind: str, bare_name: str) -> str:
+        prefix = self._env.robots[0].robot_model.naming_prefix
+        native_name = f"{prefix}{bare_name}"
+        enum = getattr(mj.mjtObj, kind)
+        if int(mj.mj_name2id(model, enum, native_name)) < 0:
+            raise ValueError(f"native Scene13 model is missing {kind} {native_name}")
+        return native_name
+
+    def validate_model(self, model, mj):
+        if self._model is not None and model is not self._model:
+            raise ValueError("Scene13 validation requires the donor-owned native model")
+        if self._data is not None and self._env.sim.data._data is not self._data:
+            raise RuntimeError("Scene13 donor simulation data ownership changed")
+        if not np.isclose(float(model.opt.timestep), self.physics_dt_s, rtol=0, atol=1e-12):
+            raise ValueError("Scene13 native model timestep must be exactly 0.001 seconds")
+        if self._env is None:
+            raise RuntimeError("construct_native_scene must precede Scene13 model validation")
+        self.joint_name_map = {
+            name: self._native_name(model, mj, "mjOBJ_JOINT", name) for name in self.canonical_joint_names
+        }
+        self.actuator_names = {
+            name: self._native_name(model, mj, "mjOBJ_ACTUATOR", name) for name in self.canonical_joint_names
+        }
+        self.body_name_map = {
+            name: self._native_name(model, mj, "mjOBJ_BODY", name) for name in self.canonical_body_names
+        }
+        native_root = self.body_name_map[self.root_body_name]
+        root_id = int(mj.mj_name2id(model, mj.mjtObj.mjOBJ_BODY, native_root))
+        free_joints = [joint for joint in range(int(model.njnt))
+                       if int(model.jnt_bodyid[joint]) == root_id
+                       and int(model.jnt_type[joint]) == int(mj.mjtJoint.mjJNT_FREE)]
+        if len(free_joints) != 1:
+            raise ValueError("Scene13 G1 must retain exactly one free root joint")
+        self.camera_name = self._native_name(model, mj, "mjOBJ_CAMERA", _HEAD_CAMERA)
+        if len(set(self.joint_name_map.values())) != len(self.canonical_joint_names):
+            raise ValueError("Scene13 canonical joint map is not one-to-one")
+        if len(set(self.body_name_map.values())) != len(self.canonical_body_names):
+            raise ValueError("Scene13 canonical body map is not one-to-one")
+
+    def randomize_episode(self, model, data, *, seed):
+        seed = _uint64(seed, "Scene13 episode seed")
+        if model is not self._model or data is not self._data:
+            raise ValueError("Scene13 reset requires its original donor model/data pair")
+        if float(data.time) != 0.0:
+            raise RuntimeError("Scene13 existing-model reset requires adapter-reset time zero")
+        self._env.rng = np.random.default_rng(seed)
+        # `_reset_internal` preserves the donor geometry restore, calibration,
+        # collision checks, placement, jitter, clearing, and ground snap.
+        with _legacy_rng(seed):
+            self._env._reset_internal()
+        if float(data.time) != 0.0:
+            raise RuntimeError("Scene13 reset lifecycle must remain forward-only")
+        self._success_started_at = None
+        self._last_control_time = float(data.time)
+        return seed
+
+    def after_control_tick(self, model, data):
+        if model is not self._model or data is not self._data:
+            raise ValueError("Scene13 success hook requires its original donor model/data pair")
+        now = float(data.time)
+        if not np.isfinite(now):
+            raise RuntimeError("Scene13 simulated time is nonfinite")
+        last_control_time = getattr(self, "_last_control_time", None)
+        if last_control_time is not None and now < last_control_time:
+            raise RuntimeError("Scene13 simulated time moved backwards")
+        self._last_control_time = now
+        if self._env._raw_success():
+            self._success_started_at = now if self._success_started_at is None else self._success_started_at
+        else:
+            self._success_started_at = None
+
+    def evaluate(self, model, data):
+        if model is not self._model or data is not self._data:
+            return {"status": "error", "geometry_success": None, "error": "wrong native Scene13 model/data pair"}
+        now = float(data.time)
+        if not np.isfinite(now):
+            return {"status": "error", "geometry_success": None, "error": "nonfinite native Scene13 time"}
+        if not self._env._raw_success():
+            self._success_started_at = None
+            return {"status": "complete", "geometry_success": False}
+        complete = self._success_started_at is not None and now - self._success_started_at >= 1.0 - 1e-12
+        return {"status": "complete", "geometry_success": bool(complete)}
+
+    def close(self):
+        if self._closed:
+            return
+        self._closed = True
+        if self._env is not None:
+            self._env.close()
+        self._env = self._model = self._data = None
+
+
+def create_task_plugin(task: Mapping, robot: Mapping):
+    return LocoManiLabOpenFridgePlugin(task, robot)

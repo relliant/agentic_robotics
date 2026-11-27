@@ -78,6 +78,31 @@ MuJoCo 的可信工厂与[插件接口](/home/sia_luo/Project/agentic_robotics/s
 
 原生静态 RGB-D／状态、机器人草稿检查已经通过，**不是原场景加载、机器人动力学或任务成功**。箱体任务尺度下的COM／惯量已由零步PhysX查询取得，并通过独立积分及箱体MJCF零步核对；不再是缺失的源属性。固定／mocap刚体绑定的零半径direct flex已通过合成面及真实136个仓库／货架碰撞网格的零步核对：不增加DOF，保留源三角索引、顶点与货架开口。源四边形显式按0–2拆分，raw货架面不冒充PhysX meshSimplification；完整组合场景、材质和正式发布仍未完成。不能用实心凸包或任意惯量代替。实现状态和运行边界见[运行说明](/home/sia_luo/Project/agentic_robotics/docs/runtime_composition.md)。完整 fresh-model MuJoCo debug、LocoManiLab 任务和真机连接不是 inspect 的自动后续操作。
 
+### 当前 MuJoCo 验证任务：LocoManiLab 原生 Scene13
+
+**最新实际边界（2026-11-27）：** 一次新环境受保护准备已成功构造真实Scene13＋G1/Dex3、原生seeded reset并取得640×480机器人RGB-D；同model/data、time0、真实jitter／contact ground snap已验证。43forward（目标40＋辅助3），physical step／模型API／完整debug均0。tmp五点深度射线检查四通过，一点render geom791／ray827、差10.232mm而失败；射线不排除geomgroup，renderer使用自己的MjvOption，尚未证明选中同一表面。不能据此认定生产相机错误，也不能宣称准备全部通过。owner／adapter／camera已关闭，7153输入在文档前完全保持，12份原件封存。[本轮结果与限制](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scene13-native-prepare-20261127.dtsLwFVb/result_analysis.md)。按停止规则未再次native，真实SAM3／spectator／完整录制及唯一一次fresh-model debug仍未执行；授权未消耗。下文资源缺失与修复记录是先前阶段历史。
+
+原 HumanoidArena USD→MJCF 路线暂停但保留，不再作为当前验证前置。新增[原生开冰箱任务](/home/sia_luo/Project/agentic_robotics/configs/tasks/locomanilab_open_fridge_scene13.yaml)、[原生 G1/Dex3 profile](/home/sia_luo/Project/agentic_robotics/configs/robots/locomanilab_g1_dex3_mujoco.yaml)及[独立手配置](/home/sia_luo/Project/agentic_robotics/configs/robots/locomanilab_dex3.yaml)。它们仍使用既有两个 selector，不增加机器人框架或第二身体controller。
+
+- task 为schema3／backend=mujoco／显式mode2，`inputs: {}`，真实语言目标为Open the refrigerator；TaskCompiler仍需模型语义编译，segments为空，不需要motion/catalog或隐藏mode7预热。
+- native profile 的43项具名物理表保留原生passive dynamics／hard ranges／motor effort，包含双hip-roll88Nm；身体kp/kd、defaults/action scale、冻结ScaleBFM和P/I保持，不把它冒称Isaac资产的物理等价物。手的14项具名effort配置不改变旧scalar配置行为。
+- 可信native插件可显式提供`construct_native_scene`，由真实donor生命周期构造同一model/data；原箱任务仍走scene_path／manifest分支。reset限episode开始，retry不重置世界；controller-free wrapper不能省去原生jitter/contact/snap或用空reset替代。
+- 私有成功评价仍为原生开度阈值与连续1秒仿真保持，不照搬20Hz的20ticks为50Hz下的.4秒，也不把GT传给模型／learner或用于自动结束。
+
+从本项目独立环境仅做配置检查：
+
+```bash
+.venv-mujoco/bin/atlas task inspect \
+  --task-config configs/tasks/locomanilab_open_fridge_scene13.yaml \
+  --robot-config configs/robots/locomanilab_g1_dex3_mujoco.yaml
+```
+
+**配置已实现，不代表该任务已就绪。** 正常RoboCasa安装已收到1526个receipt内资产，但首轮构造在缺失donor-tracked NullGripper辅助XML处失败。用户随后授权最小修复：现已补齐该真实文件并验证Git blob；一次受保护重试跨过该缺口，在加载另一个缺失的donor基础世界XML时失败。这是项目精简检出的资源遗漏，不是否定用户训练资产。重试有3次forward／0step／0API，没有完整任务初始化、reset、RGB-D、控制或debug；不冒称完全没有辅助native调用。按停止规则未继续补下个文件或再构造。真实SAM3、旁观预览及完整录制接线仍待完成。详见[环境指南](/home/sia_luo/Project/agentic_robotics/tools/mujoco/README.md)、[首次结果](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/locomanilab-isolated-env-20261126.5MUGe3oW/result_analysis.md)和[修复后监督结果](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/locomanilab-null-gripper-repair-20261126.mbb68v_v/native-zero-after-repair-1tsgpvpk/supervisor.json)。旧Isaac任务、全局mode7和默认进程内SAM3保持。
+
+2026-11-27后续[静态资源核对](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scene13-resource-closure-20261127.xidsh3_f/result_analysis.md)已确认现有Scene13的1520引用、G1的50网格引用及1526项receipt双位置size／SHA均通过；选定Python路径的calibration／metadata／support配置存在。缺少的semantic-overrides是可选项，passive路径不需要Loco controller ONNX。新增确认缺项仍为基础世界XML，但其自身递归依赖尚未知；两次固定官方URL请求均TLS EOF，未取得内容，本地也无对应blob。没有补齐文件或再次构造，7090输入在文档更新前保持；不能把静态核对通过等同完整资源就绪，也不批量补全donor中未选的文件。
+
+同日后续连接检查已取得固定官方基础世界XML；按用户要求审查后，该文件自身0外部file／include／extension依赖，empty asset不要求创建meshdir目录。现已将476bytes原样恢复到[正常donor路径](/home/sia_luo/Project/agentic_robotics/third_party/humanoid_benchmark/robosuite_src/robosuite/models/assets/base.xml)，Git blob匹配且donor clean。7130基线仅该资源缺失→存在，五个选定XML根及3052次receipt位置检查通过。[恢复证据](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scene13-base-resource-repair-20261127.xl7x5IyO/result_analysis.md)覆盖上段“尚未取得／未知自身依赖”的历史状态，不覆盖动态构造/reset/RGB-D的未验证边界；本轮没有再次native或debug，也未调整任务、物理或控制器配置。
+
 ### 每回合固定 control mode：1／2／7
 
 `--control-mode {1,2,7}` 与 task／robot 两个 selector 独立。优先级是 CLI → 任务顶层可选整数 `control_mode` → 默认 7；bool、字符串、其他模式均拒绝。同一 application 只创建一个冻结 ScaleBFM，并从第一个控制 tick 使用所选 mode。**不支持回合内切换**；换模式必须关闭／重建 application，不能跨模式复用 replay 或 snapshot。默认／显式 7 保持既有 digest 和 public definition 形状；1／2 各自有独立 digest 与 learner scope，旧编译产物不会被静默改绑。

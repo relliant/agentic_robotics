@@ -60,7 +60,9 @@ class MuJoCoAdapter:
                  root_body_name: str = "pelvis", actuator_config: Mapping[str, Mapping[str, object]],
                  camera_renderer, episode_initializer=None, task_evaluator=None, after_control_tick=None,
                  cancel=None, viewer=None, mj_module=None, physics_dt_s: float = PHYSICS_DT,
-                 substeps_per_control_tick: int = SUBSTEPS):
+                 substeps_per_control_tick: int = SUBSTEPS,
+                 joint_name_map: Mapping[str, str] | None = None,
+                 body_name_map: Mapping[str, str] | None = None):
         self.model, self.data = model, data
         self._mj = _load_mujoco() if mj_module is None else mj_module
         if float(physics_dt_s) != self.PHYSICS_DT or int(substeps_per_control_tick) != self.SUBSTEPS:
@@ -81,6 +83,10 @@ class MuJoCoAdapter:
         self._body_joints = frozenset(self._body_joint_names)
         if len(selected_body_names) != len(set(selected_body_names)) or not selected_body_names:
             raise ValueError("selected_body_names must be unique and nonempty")
+        self._joint_name_map = _native_names(actuator_config, joint_name_map, "joint")
+        self._body_name_map = _native_names(selected_body_names, body_name_map, "body")
+        if root_body_name not in self._body_name_map:
+            raise ValueError("selected_body_names must include root_body_name")
         self._joints = {name: self._joint(name) for name in actuator_config}
         if not self._body_joints.issubset(self._joints):
             raise ValueError("actuator_config must include every named body29 joint")
@@ -235,7 +241,7 @@ class MuJoCoAdapter:
             bool(root_pos[2] <= np.asarray(.30, dtype=root_pos.dtype)), root_linear, velocities)
 
     def _joint(self, name: str) -> _Joint:
-        identifier = self._name_id("mjOBJ_JOINT", name)
+        identifier = self._name_id("mjOBJ_JOINT", self._joint_name_map[name])
         if identifier < 0:
             raise ValueError(f"unknown joint: {name}")
         if int(self.model.jnt_type[identifier]) != int(self._mj.mjtJoint.mjJNT_HINGE):
@@ -292,7 +298,7 @@ class MuJoCoAdapter:
         return _Actuator(joint, actuator_id, *values[:3], gear)
 
     def _body_id(self, name: str) -> int:
-        identifier = self._name_id("mjOBJ_BODY", name)
+        identifier = self._name_id("mjOBJ_BODY", self._body_name_map[name])
         if identifier < 0:
             raise ValueError(f"unknown body: {name}")
         return identifier
@@ -339,6 +345,17 @@ class MuJoCoAdapter:
     def _require_open(self) -> None:
         if self._closed:
             raise RuntimeError("MuJoCoAdapter is closed")
+
+
+def _native_names(names, mapping, kind):
+    if mapping is None:
+        return {name: name for name in names}
+    if not isinstance(mapping, Mapping) or set(mapping) != set(names):
+        raise ValueError(f"native {kind} map must match the exact configured names")
+    if (any(not isinstance(value, str) or not value.strip() for value in mapping.values())
+            or len(set(mapping.values())) != len(mapping)):
+        raise ValueError(f"native {kind} names must be nonempty and unique")
+    return dict(mapping)
 
 
 def _load_mujoco():

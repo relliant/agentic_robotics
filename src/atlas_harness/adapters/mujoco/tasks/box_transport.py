@@ -125,6 +125,9 @@ class BoxTransportTaskPlugin:
         if manifest["robot"].get("self_collisions") != robot["physical"]["self_collisions"]:
             raise ValueError("robot collision profile differs from the exported model")
         self.manifest = manifest
+        self.actuator_names = manifest["robot"]["actuators"]
+        self.root_body_name = manifest["robot"]["root_body"]
+        self.camera_name = manifest["camera"]["name"]
         self._validate_config()
         self._mj = None
 

@@ -100,7 +100,15 @@ def _validate_dex3(config: Mapping[str, Any]) -> None:
     if not isinstance(patterns, (list, tuple)) or not patterns or not all(isinstance(pattern, str) and pattern for pattern in patterns):
         raise ValueError("Dex3 actuator joint_name_patterns must be nonempty strings")
     for field in ("stiffness", "damping", "armature", "effort_limit", "velocity_limit"):
-        _finite(actuator[field], f"actuator.{field}", positive=True)
+        value = actuator[field]
+        if field == "effort_limit" and isinstance(value, Mapping):
+            names = {name for side in _SIDES for name in hands[side]["joint_names"]}
+            if set(value) != names:
+                raise ValueError("Dex3 named effort_limit must contain exactly both hands' joints")
+            for name, effort in value.items():
+                _finite(effort, f"actuator.effort_limit.{name}", positive=True)
+        else:
+            _finite(value, f"actuator.{field}", positive=True)
 
 
 def _validate_revo2(config: Mapping[str, Any]) -> None:
@@ -192,7 +200,9 @@ def public_hand_context(config: Mapping[str, Any]) -> dict[str, object]:
     context: dict[str, object] = {
         "controller": str(config.get("controller", "revo2")),
         "stage_duration_s": {stage: float(config["stage_duration_s"][stage]) for stage in _STAGES},
-        "actuator": {key: (list(value) if key == "joint_name_patterns" else float(value)) for key, value in actuator.items()},
+        "actuator": {key: (list(value) if key == "joint_name_patterns" else
+                           {name: float(effort) for name, effort in value.items()} if isinstance(value, Mapping)
+                           else float(value)) for key, value in actuator.items()},
         "hands": {},
     }
     public_hands: dict[str, object] = {}

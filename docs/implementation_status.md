@@ -1,12 +1,58 @@
 # 实施状态与剩余接线
 
-更新：2026-11-26。这是独立实现的进度说明，不是 ATLAS 官方 harness、论文数值复现或机器人任务成功报告。
+更新：2026-11-27。这是独立实现的进度说明，不是 ATLAS 官方 harness、论文数值复现或机器人任务成功报告。
 
 **当前模型用量规则：** 用户于2026-11-23要求删除全部本地模型用量上限，覆盖本文历史段落中的“在线默认保持”。在线/离线均不设字符、token、帧数、媒体字节、工具轮数或请求时长额度；保留显式取消、数据授权/来源/schema和物理/数值执行防护，不要依据历史诊断恢复限制。
 
 **当前动作接纳规则（同日后续明确覆盖）：** 用户要求“动作不新鲜也没关系，直接接受动作”“取消所有门控”。已删除模型动作/证据年龄、辅助复核否决、抓握/支持/释放/完成前置、25 HOLD tick、阶段/手命令配对、参考支撑/后继/stop图资格和retry次数上限。保留实际来源/帧时间对应、当前episode/attempt/spec身份、动作schema、有限数值/物理范围、连续执行、背压、显式取消和跌倒终止。unknown仍是unknown，但不是项目否决动作的许可规则。后文旧规则及旧fixture仅作历史记录。修复本身没有启动Isaac/API；用户随后要求原场景全流程录像，第四次debug已实际接纳并激活1个模型动作，但在815tick/16.30秒的BIMANUAL_REACH阶段跌倒。等待参考的累计yaw未改，完整任务仍未成功；详见后文第四次运行结果。
 
-## LocoManiLab 独立环境：安装与原始导入已通过，原生任务尚未构造（2026-11-26）
+## Scene13 组合构造／reset／静态 RGB-D 已到达；准备停在深度比较方法（2026-11-27）
+
+用户要求继续获批计划并运行一次新环境仿真。本轮在项目NumPy2.2.5／MuJoCo3.3.1环境执行一次受保护的目标准备，**真实Scene13＋G1/Dex3组合构造、seeded reset和640×480机器人RGB-D已得到，但准备整体未通过，完整debug尚未启动。** [本轮结果报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scene13-native-prepare-20261127.dtsLwFVb/result_analysis.md)。以下资源修复及更早失败段落保留当时状态，不代表组合reset现在仍未到达。
+
+- 实际组合nq160／nv149／nu43，reset保留同一model/data，派生seed11400714785074694806；实际jitter、collision clearing、contact-based ground snap路径接通。43次mj_forward中40次属于组合目标、三个辅助模型各1次，全部time0；physical step／被拦截step／donor control／模型API均0。不能沿用先前失败的0或3次forward计数。
+- 同frame0实际RGB为480×640×3／uint8，深度307200像素全部finite positive（0.293259–1.555931m）；native相机K、同capture外参检查通过。主线程查看了[原始机器人图像](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scene13-native-prepare-20261127.dtsLwFVb/robot_rgb.png)，并独立核对保存PNG与NPZ像素精确一致。本次headless准备没有可见passive viewer或第三人称视频。
+- tmp五点射线检查四通过、一失败：pixel(400,300)的render geom791／ray geom827，深度差10.232mm，超过预设5mm。检查器给mj_ray的geomgroup=None会跳过group排除，renderer则使用MjvOption；本次没有证明表面筛选一致，未保存足以归因的geom／scene-option细节。**这是未解决的诊断方法缺口，不是已证明的生产相机故障；child exit1／准备失败保持，不改阈值重写通过。** 断言之后的关节地址／private dynamics快照没有执行。
+- owner close正常返回1次，adapter／camera关闭；7153输入pre/post和文档前current逐项相同，donor clean，12份原生证据封存。之后仅更新状态文档，不改生产源、配置、物理、环境、资产或旧证据。
+
+按准备失败停止规则，没有第二次native、真实Scene13 SAM3、spectator预览／recorder接线或完整debug。录制器bounded memory、部分encoder初始化失败回收、重复close及runtime接线仍待完成。模型finish与独立任务评价均未评价；完整debug0、一次授权未消耗，不能确认整项计划成功。
+
+## Scene13 基础世界资源已精确补齐；静态引用复核通过（2026-11-27，以下为本轮native准备前）
+
+用户要求“核对文件依赖并完成最小补齐”。已审查此前下载的真实基础世界XML，外部file／include／native extension均0；empty asset下`meshdir`声明不要求创建额外目录。主线程与独立只读复核确认固定身份后，仅将476bytes原样排他物化到[正式donor资源](/home/sia_luo/Project/agentic_robotics/third_party/humanoid_benchmark/robosuite_src/robosuite/models/assets/base.xml)。Git blob `b52d438e453ba0a2d808052c8b85f5d0026860bb`、SHA256 `6b24417576ecc2300a52b1643da0c1e7edeac68d434fbdd4d11fc656dd302f9c`与固定提交匹配，donor clean；没有手写XML或改原始配置值。[本次恢复报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scene13-base-resource-repair-20261127.xl7x5IyO/result_analysis.md)。
+
+恢复后7130输入仅该文件缺失→存在，7129保持，旧失败证据未改写。独立复核五个选定XML根通过：Scene13的1520引用／1519唯一路径、G1的50mesh均存在，base／NullGripper／NoActuationBase各0外部文件依赖；1526项receipt双位置共3052次size／SHA通过。donor现1442已物化／907未物化，后者不是任务必需缺项数，没有批量恢复。
+
+**已确认的静态资源缺项已补齐，不是完整原生任务就绪证明。** 本轮网络／native import／构造／forward／step／模型API／debug均0；未改生产源码、任务／机器人配置、物理设置或环境。构造／seeded reset／RGB-D／真实SAM3／旁观与完整录制仍待实际验证。下节“仅暂存”和更早的缺失／TLS失败均保留为当时状态，不代表该资源现在仍缺失；一次完整debug授权未消耗。
+
+## Scene13 官方下载连接本次成功；精确资源当时仅暂存（2026-11-27，以下为补齐前）
+
+用户要求检查官方资源下载连接。既有Mac7897→host17897转发未修改，对同一官方固定提交URL的一次curl请求现已成功：CONNECT200、TLS1.3／证书及hostname校验通过、HTTP200、476bytes、无重定向。实际Git blob为`b52d438e453ba0a2d808052c8b85f5d0026860bb`，与固定树完全相同；SHA256为`6b24417576ecc2300a52b1643da0c1e7edeac68d434fbdd4d11fc656dd302f9c`。[连接检查报告及原始字节](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scene13-download-connection-20261127.BI9S1pLv/result_analysis.md)。
+
+主机本地DNS查询8秒未返回，但显式代理请求成功；此前两次TLS EOF根因仍未知，没有修改DNS／TLS／代理／服务或换镜像。请求前后7090输入保持。本轮仅暂存精确字节，**没有补写正式donor资源或审查该XML自身引用**，后续无需重复下载，但仍需先审查再最小物化；不据此宣称完整资源就绪。没有新增native／forward／step／模型API／debug，完整debug仍0。下节网络失败是先前静态审计阶段的历史结果，原件保留，不代表当前仍无法取得文件。
+
+## Scene13 原生资源核对完成；确认缺项的获取当时受阻（2026-11-27，以下为连接复查前）
+
+用户要求“先核对原生构造所需资源，再补齐确认的缺项”。本轮完成静态Python构造／reset路径与现有XML引用审查，没有再次启动原生任务。[完整核对与阻断报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scene13-resource-closure-20261127.xidsh3_f/result_analysis.md)。
+
+- 固定donor的2349个跟踪条目中，1441个已物化文件全部匹配原Git blob，908个未物化；**908不是选定任务的必需缺项数**，未批量恢复。
+- Scene13的1520处XML引用／1519唯一路径与G1的50处mesh引用全部存在。主线程独立枚举实际含file属性的形式，现有选定XML无include、native extension或遗漏的file属性。1526项receipt在正式和安装目录共3052次size／SHA核对通过。
+- 选定Python路径所需task calibration、physics metadata、support specs与generic G1 controller JSON存在。语义覆盖YAML的缺失在源码中明确可选；被动机器人路径没有证实需要controller ONNX或未选teleop／VLA／HEFT资源，不把它们列为补齐前置。
+- 新增确认的必需缺项仍是基础世界XML，固定blob `b52d438e453ba0a2d808052c8b85f5d0026860bb`。其内容尚未获取，**自身递归依赖未知，不能声称完整任务只缺这一个文件**。
+- 对同一固定提交官方URL，经既有授权代理的两次正常TLS请求均unexpected EOF；第二次curl exit35／HTTP000／download0。本地Git对象清单无该blob。未绕过TLS、修改全局设置、换镜像或进一步重试，本轮恢复文件数0；补齐仍未完成。
+- [文档更新前主线程scope复核](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scene13-resource-closure-20261127.xidsh3_f/audit_scope_result.json)为7090／7090输入保持、0新增监控路径、donor clean、diff-check0，旧失败证据保持。随后仅更新当前状态文档，不改生产代码／配置／物理／上游或环境。
+
+本轮native构造／forward／step／模型API均0；下节上一阶段重试的3次forward不可改写为0，也不是本轮调用。完整debug仍0，一次授权未消耗，model finish／独立评价未评价。后续必须先获得精确官方资源并审查它自身的依赖；静态核对不替代reset、RGB-D、真实SAM3、旁观预览和完整录制接线。
+
+## Scene13 最小资源修复：NullGripper 已补齐，重试停在基础世界 XML（2026-11-26）
+
+用户明确要求“按照最小修复继续”后，仅恢复固定donor revision中的真实NullGripper辅助XML：1432bytes，Git blob `bd40cadf5f6be1e86109677853674bc7d4e04d7a`，SHA256 `1a5e9d8bcf5f3d52ea4726f16adfb007212faa6cc8d80507831d489ae6b516e9`。直连官方URL因DNS失败，随后通过既有授权代理对同一URL一次请求成功；未改TLS／全局proxy或使用用户checkout。[修复receipt](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/locomanilab-null-gripper-repair-20261126.mbb68v_v/proxy-attempt.FK4Y4WvZ/recovery_result.json)确认6921输入仅该文件缺失→存在，donor工作树clean，未改上游源码或生产设置。
+
+随后只做了一次受保护零步构造重试。[监督结果](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/locomanilab-null-gripper-repair-20261126.mbb68v_v/native-zero-after-repair-1tsgpvpk/supervisor.json)为child exit1／passed=false，6922输入pre/post相同：已跨过NullGripper，在`ManipulationTask → MujocoWorld`加载缺失的基础世界XML时失败。固定提交跟踪该`base.xml`，blob为`b52d438e453ba0a2d808052c8b85f5d0026860bb`；仍是项目filtered checkout资源遗漏，不是用户训练资产缺失。
+
+本次记录**3次mj_forward、0次物理step、0次API**，owner close调用1次；没有进入完整任务的`_initialize_sim`、reset、RGB-D或控制。不能沿用第一次失败的“0 forward／没有任何辅助native构造”说法。完整debug仍0次，model finish／独立评价未评价，一次授权未消耗。按准备失败停止规则没有补取base.xml或再次构造。下节保留NullGripper修复前的环境／实现及首轮失败证据，不代表该文件现在仍缺失。
+
+## LocoManiLab Scene13：环境与接线实现、首次资源缺口记录（2026-11-26；最小修复前）
 
 用户随后明确允许在本项目建立 `.venv-mujoco`，并要求继续按修订计划执行。这覆盖下节历史记录中的“隔离尚未决定”。保持一个 editable `atlas-harness` 源码包，独立 uv 清单／lock 位于 [tools/mujoco](/home/sia_luo/Project/agentic_robotics/tools/mujoco)，不改用户 Loco checkout／环境／训练数据，也不运行其控制器。
 
@@ -14,9 +60,19 @@
 - **不是删断言绕过：** 非editable RoboCasa1.0.1与项目固定donor editable RoboSuite1.5.2实际正常导入，原始版本assert全部执行通过，导入前后sys.path不变。安装布局自然没有RoboCasa旁的bundled robosuite_src，不是隐藏目录／注入路径。1029 RECORD哈希、213资源、806 Python文件与源一致，donor1440监控文件保持且git clean。[安装核验](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/locomanilab-isolated-env-20261126.5MUGe3oW/environment_install_v1.json)、[实际原始导入](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/locomanilab-isolated-env-20261126.5MUGe3oW/native_import_v1.json)。导入未构造任务或执行native step。
 - **既有身份与数值：** 两环境各63组原task/profile/mode身份及34项保护输入保持；actual CPU frozen actor在合成状态／fake反馈上跨环境27/27数组精确相同，新环境CUDA最大绝对差1.0728836059570312e-6（rtol0/atol2e-5）。Torch↔NumPy／SciPy边界通过。[跨环境结果](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/locomanilab-isolated-env-20261126.5MUGe3oW/cross_actor_comparison.json)。NumPy2环境真实learner CPU/CUDA float32/64、128×128/batch128/horizon5及故障清理145+426检查通过；[结果与限制](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/locomanilab-isolated-env-20261126.5MUGe3oW/learner_numpy2_20261126T082739Z/results.json)。首个wrapper预建输出目录而失败，原件保留，不是生产数值故障。
 - **模型worker解释器：** 主线程实际运行production `BackgroundWorker`＋fake handler，spawn继承新解释器／NumPy2.2.5，production SAM3配置／lazy factory明确选root解释器，未提前启动服务或模型，normal close／handler cleanup／child exit0通过。[结果](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/locomanilab-isolated-env-20261126.5MUGe3oW/spawn_environment_v1/result.json)。这不是实际模型API或SAM3推理。
-- **SAM3工具隔离仍在最终复核：** 显式MuJoCo配置采用root环境私有stdio子进程，旧Isaac默认进程内路径保持。不设字节／帧／检测数／推理期限；保留完整RGB-D身份、invalid depth特殊值和全部detections。初版stdout污染、父进程退出竞态、bool身份／dtype、empty-array问题保留；主线程已完成两环境各484种safe-array shape往返及负例。v3复核又发现并发阻塞close测试未实际走client、模型close异常可能跳过FD清理，正在修正，不能将该版代理报告当已充分验证。
+- **SAM3工具隔离最终假模型生命周期检查通过：** 显式MuJoCo配置采用root环境私有stdio子进程，旧Isaac默认进程内路径保持。不设字节／帧／检测数／推理期限；保留完整RGB-D身份、invalid depth特殊值和全部detections。两环境各484种safe-array shape往返及负例通过。早期stdout／父进程竞态／身份／empty-array及v3覆盖不足、v4异常退出后重启的失败证据保留；修后[主线程实际process检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/locomanilab-isolated-env-20261126.5MUGe3oW/sam3-main-nem8rpt7/result.json)通过异常退出终止且不重启、实际65536字节满pipe并发close、CLI在模型close异常后恢复stdout。使用fake segmenter，不是Scene13上的真实CUDA SAM3推理。
+- **receipt内包数据安装完成：** [实际安装结果](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/locomanilab-isolated-env-20261126.5MUGe3oW/asset-install-main-egkyfamm/result.json)记录1520 copied／6 reused，再检查1526 same／0 missing，重复执行0 copied／1526 reused。原包1019文件、正式资产含receipt的1527文件、donor1440文件和root215 metadata保持。该范围不包含所有动态加载的RoboSuite辅助资源。
+- **原生任务／profile／接线已实现：** [Scene13任务](/home/sia_luo/Project/agentic_robotics/configs/tasks/locomanilab_open_fridge_scene13.yaml)为schema3、mode2、inputs为空；[native G1/Dex3 profile](/home/sia_luo/Project/agentic_robotics/configs/robots/locomanilab_g1_dex3_mujoco.yaml)保留43个具名关节的原生passive dynamics／hard ranges／effort，双hip-roll88Nm，不改身体kp/kd、P/I或冻结actor。插件提供明确native构造hook和canonical→native name maps；旧scene_path／manifest与派生物理校验保留。双环境launcher／loader／hands stand-ins及63旧scope通过；这不是原生物理验证。[回归目录](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/mujoco-launcher-native-regression-20261126)。
 
-**这些是安装、原始import和离线接口／数值证据，不是Scene13或步态成功。** 原生spawn controller pose hook是source明确可选分支：没有hook时保留native MJCF init_qpos，真实contact-based ground snap仍执行；不需要为该分支引入SONIC，也不能用ATLAS defaults／空reset替代其余reset。当前仍核查package-root资产安装与controller-free existing-model reset接缝；scene13 plugin／task YAML／native profile、组合reset／640×480 RGB-D未完成。获批一次seed17 fresh-model debug仍为0次，model finish／独立评价未评价，没有新API、任务physics或视频／Mac交付。
+**实际原生构造尝试失败，完整debug仍为0次。** [受保护的零步准备](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/locomanilab-isolated-env-20261126.5MUGe3oW/scene13-native-zero-qi8sugz1/supervisor.json)在G1正常加载NullGripper辅助XML时FileNotFoundError／child exit1；没有到达组合model/data、forward、reset、RGB-D、physics step或控制。5882项输入pre/post完全相同，owner close调用一次，未调用Loco controller或模型API。lazy preflight通过并不覆盖这条动态辅助依赖，是本次资源检查的实际缺口。
+
+该缺失XML由固定donor revision跟踪，Git blob为`bd40cadf5f6be1e86109677853674bc7d4e04d7a`，只是项目filtered checkout没有物化；相关NoActuationBase已存在且与原receipt匹配。**这是项目资源准备遗漏，不是用户训练资产不存在。** 最小正常补齐应取该revision真实文件并验证Git blob，不手写XML、绕过gripper loading或改路径／断言；本轮按准备失败停止规则未补取、未做第二次构造。完整来源和失败链见[结果报告](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/locomanilab-isolated-env-20261126.5MUGe3oW/result_analysis.md)。
+
+原生spawn controller pose hook仍是source明确可选分支：缺省保留native MJCF init_qpos，contact-based ground snap属于必须保留的原生reset；不能引入SONIC或用ATLAS defaults／空reset替代。本次尚未执行该reset。真实源谓词＋fake状态的[私有评价检查](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/locomanilab-isolated-env-20261126.5MUGe3oW/scene13-evaluation-main-u1cbq6_4/result.json)通过50%开度／完整1秒保持、失败重置、时钟／owner负例，.4秒不通过；不是实际任务评价，GT不进入模型／learner或自动结束任务。
+
+[tmp recorder](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/mujoco-recording-wrapper-20261126.7kTq9p/mujoco_episode_recording.py)的v1重现旧Door20ns容差问题并保留原件；v2改为每帧20次.001浮点累计的expected clock，编码PTS仍为50Hz。短合成双路normal／cancel／error解码与逐PTS通过，主线程独立NumPy cumsum检验100001时间戳与10个负例通过。8-spacing容差不是任意算术实现的通用证明；真实renderer／runtime录制接线尚无，frame列表内存、部分encoder初始化失败清理及重复close行为仍待收敛。没有修改历史Isaac recorder或补造缺帧。
+
+[11项离线收尾](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/locomanilab-isolated-env-20261126.5MUGe3oW/scene13-closure-main-bnqhaw84/result.json)全部exit0：compileall、diff-check、两lock offline check、新环境pip check、两环境help/status/Scene13 inspect。root已接受Decord tag缺陷不变，未重复pip check或重装。**这些不是Scene13／步态成功，也不意味着完整录制就绪。** 后续真实资源闭包、reset／640×480 RGB-D、SAM3、spectator预览及完整接线仍待完成。一次seed17 fresh-model debug授权未使用；model finish／独立评价未评价，没有新任务physics、API、机器人视频或Mac交付。文档更新在失败检查关闭后，不回写其输入快照。
 
 ## LocoManiLab 原生 scene13：历史隔离前的资产与导入阻断记录（2026-11-26）
 

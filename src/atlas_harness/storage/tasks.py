@@ -259,8 +259,15 @@ def load_task_package(path: str | Path, *, project_root: str | Path,
             raise ValueError(f"robot profile must declare schema_version, {fields}")
         if profile["schema_version"] != 1 or not isinstance(profile["robot_id"], str) or not profile["robot_id"].strip():
             raise ValueError("robot profile requires schema_version 1 and a nonempty robot_id")
-        if not isinstance(profile["physical"], Mapping) or set(profile["physical"]) != {"self_collisions"} or type(profile["physical"]["self_collisions"]) is not bool:
-            raise ValueError("robot profile physical.self_collisions must be boolean")
+        physical = profile["physical"]
+        physical_fields = {"self_collisions"}
+        if profile_backend == "mujoco":
+            physical_fields.add("native_joint_dynamics")
+        if (not isinstance(physical, Mapping) or set(physical) - physical_fields
+                or type(physical.get("self_collisions")) is not bool
+                or ("native_joint_dynamics" in physical
+                    and not isinstance(physical["native_joint_dynamics"], Mapping))):
+            raise ValueError("robot profile requires boolean self_collisions and optional MuJoCo native_joint_dynamics")
         hardware_keys = ("body_config", "hand_config", "asset_source", "mjcf") if profile_backend == "mujoco" else ("body_config", "hand_config", "asset_source", "usd")
         profile_hardware = {key: profile[key] for key in hardware_keys}
         if "urdf" in profile:
