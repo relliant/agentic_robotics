@@ -14,11 +14,12 @@ class FastTrainingWorker:
     """Non-blocking producer API with copied attempt-boundary snapshots."""
 
     def __init__(self, learner: FastLearner, *, queue_capacity: int = 2048,
-                 train_every: int = 32) -> None:
+                 train_every: int = 32, online_updates: bool = True) -> None:
         if queue_capacity <= 0 or train_every <= 0:
             raise ValueError("queue_capacity and train_every must be positive")
         self.learner = learner
         self.train_every = train_every
+        self.online_updates = online_updates
         self._queue: Queue[Transition] = Queue(maxsize=queue_capacity)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None

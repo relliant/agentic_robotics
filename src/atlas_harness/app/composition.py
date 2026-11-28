@@ -15,6 +15,7 @@ from atlas_harness.core.geometry import quaternion_conjugate, quaternion_multipl
 from atlas_harness.core.reference_entry import StartupEntryConfig, build_startup_entry
 from atlas_harness.core.reference_manager import ReferenceFrame, align_motion_se2
 from atlas_harness.core.grounding import RgbdFrame
+from atlas_harness.core.execution import ControlCommand
 from atlas_harness.core.reference_editor import PlannedTcpOffset, TcpReferenceBias
 
 
@@ -63,6 +64,12 @@ class TrackingLoop:
             raise ValueError("both named hand controllers are required")
         self.torch = torch
         self.simulator, self.tracker, self.references = simulator, tracker, references
+        if callable(getattr(simulator, "begin_episode", None)):
+            self.execution = simulator
+        else:
+            from atlas_harness.adapters.sim_execution import SimExecution
+            self.execution = SimExecution(simulator)
+        self._deferred_transition = None
         self._control_mode = getattr(tracker, "mode", 7)
         self.targets = None
         if self.control_mode in (1, 2):
@@ -193,11 +200,11 @@ class TrackingLoop:
         """Copy camera and measured TCP from one observation, never current targets."""
         if self.observation is None:
             raise RuntimeError("start_episode must precede perception capture")
-        if abs(self.observation.sim_time_s - self.observation.rgbd.sim_time_s) > 1e-9:
-            raise ValueError("camera and measured robot state must share capture time")
-        frame = frame_from_observation(self.observation, episode_id=episode_id, spec_version=spec_version)
-        capture = (frame, self._tcp(self.observation).reshape(2, 3).copy())
-        return (*capture, self.measured_poses_world(self.observation)) if include_poses else capture
+        packet = self.execution.latest_capture(episode_id=episode_id, spec_version=spec_version)
+        if packet is None:
+            return None
+        capture = (packet.frame, self._tcp(packet.state).reshape(2, 3).copy())
+        return (*capture, self.measured_poses_world(packet.state)) if include_poses else capture
 
     def start_episode(self) -> None:
         if self.pending or self._active_attempt:

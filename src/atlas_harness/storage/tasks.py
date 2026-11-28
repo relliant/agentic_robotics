@@ -175,12 +175,42 @@ class TaskPackage:
                 "readiness": "presence/schema only; no plugin import, inference or physical validation"}
 
 
+def load_execution_config(path: str | Path, *, project_root: str | Path) -> tuple[Path, dict]:
+    """Load an execution selection without importing a backend or opening devices."""
+    root = Path(project_root).resolve()
+    config_path = _path(path, root)
+    raw = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, Mapping):
+        raise ValueError("execution configuration must be a mapping")
+    config = dict(raw)
+    backend = config.get("backend")
+    if backend not in {"isaac", "mujoco", "g1_edu_real"}:
+        raise ValueError("execution backend must be isaac, mujoco, or g1_edu_real")
+    if backend == "g1_edu_real":
+        for key in ("body_config", "hand_config", "tracker_config"):
+            if not isinstance(config.get(key), str) or not config[key].strip():
+                raise ValueError(f"execution configuration requires {key}")
+            config[key] = str(_path(config[key], root))
+        for key in ("hand_transport", "camera", "odom"):
+            if not isinstance(config.get(key), Mapping):
+                raise ValueError(f"execution configuration requires {key} mapping")
+        if not isinstance(config.get("network_interface"), str) or not config["network_interface"].strip():
+            raise ValueError("execution configuration requires network_interface")
+        if type(config.get("dds_domain_id")) is not int or config["dds_domain_id"] < 0:
+            raise ValueError("dds_domain_id must be a nonnegative integer")
+        if type(config.get("online_updates", False)) is not bool:
+            raise ValueError("online_updates must be boolean")
+        config.setdefault("online_updates", False)
+    return config_path, config
+
+
 def load_task_package(path: str | Path, *, project_root: str | Path,
                       manifest: str | Path | None = None,
                       source_references: Mapping[str, str | Path] | None = None,
                       reference_config: str | Path | None = None,
                       robot_config: str | Path | None = None,
-                      control_mode: int | None = None) -> TaskPackage:
+                      control_mode: int | None = None,
+                      execution_config: str | Path | None = None) -> TaskPackage:
     root = Path(project_root).resolve()
     config_path = _path(path, root)
     raw = yaml.safe_load(config_path.read_text(encoding="utf-8"))
@@ -190,12 +220,20 @@ def load_task_package(path: str | Path, *, project_root: str | Path,
         raw = migrate_box_config(raw)
     if raw.get("schema_version") == 2:
         raw = _migrate_semantics_v2(raw)
-    elif raw.get("schema_version") != 3:
+    elif raw.get("schema_version") not in {3, 4}:
         raise ValueError("unsupported task schema version")
+    v4 = raw["schema_version"] == 4
+    selected_execution = execution_config if execution_config is not None else (raw.get("execution_config") if v4 else None)
+    execution_path, execution_settings = (load_execution_config(selected_execution, project_root=root)
+                                          if selected_execution is not None else (None, None))
+    if v4 and execution_settings is None:
+        raise ValueError("schema v4 requires an execution_config reference or override")
     allowed = {"schema_version", "id", "source_task_id", "dataset_alias", "instruction", "revision",
                "root_plugin", "legacy_box", "semantics", "execution", "capabilities", "inputs",
                "arena_asset_root", "required_assets", "robot", "physics", "scene", "randomization",
                "camera", "internal_physical_success", "plugin_config", "control_mode", "simulator_backend"}
+    if v4:
+        allowed.add("execution_config")
     if set(raw) - allowed:
         raise ValueError(f"unknown task fields: {sorted(set(raw) - allowed)}")
     backend = raw.get("simulator_backend", "isaac")
