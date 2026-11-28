@@ -54,27 +54,98 @@ remains in-process. The process uses the existing checkpoint and does not expose
 a network service or share NumPy/site-packages between environments. Its transport
 and lifecycle checks are distinct from real SAM3 inference.
 
+## Scene13 visual geometry (2026-11-27)
+
+The composed Scene13 plugin selects `MuJoCoRenderOptions(geom_groups=(0, 1, 1, 0, 0, 0))`.
+This hides RoboSuite's colored collision geometry and retains visual geometry and
+its materials. The launcher applies the same immutable options to the passive
+viewer under its lock and to the robot camera; RGB and depth share one scene
+option. The adapter exposes `render_options` for spectator renderers. Plugins
+that omit it retain MuJoCo defaults; group 0 is not universally collision-only.
+No collision masks, physical parameters, assets, camera poses or controls change.
+
+The [new temporary spectator wrappers](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scene13-render-fix-20261127.yexn55ne/recorder_v5)
+use `adapter.render_options.make_scene_option(mj)` and pass it to every spectator
+`update_scene`, including previews and final capture. Historical wrappers and
+recordings remain sealed; use the new Fridge/Drawer/Oven copy for future recording
+work. The wrappers retain the existing v4 encoder helper and require a fresh
+output path through `ATLAS_MUJOCO_RECORDING_OUTPUT`; they have not been launched
+against a native task. See the [repair report](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scene13-render-fix-20261127.yexn55ne/result_analysis.md)
+for offline checks and entrypoint details. Model-free option checks and fake
+renderer/launcher checks do not establish corrected native appearance or resolve
+the earlier ray/depth comparison.
+
 ## Verified boundary and remaining work
 
-**Latest full-flow attempt (2026-11-27):** the user explicitly requested trying
-one episode now. Fresh semantic compilation succeeded (empty segments), followed
-by native Scene13/G1-Dex3 reset, RGB-D, visible viewer and same-model spectator
-selection. The mode2 seed17 debug-only episode then terminated `fall` at tick0,
-time0, before any physics or online planning. Initial imagery is upright while
-reported root z=-.03363037109375. Read-only diagnosis confirms the plugin maps
-canonical pelvis to a dummy freejoint holder after donor composition relocates
-the physical pelvis contents under support/manipulator_mount. Correct the plugin's
-body mapping and existing freejoint validation to distinguish those bodies, not
-gains, fall threshold or spawn height. The exact generated carrier name remains
-to be validated; source-derived physical-pelvis z≈.75937 is not a saved native pose. Model finish and independent
-geometry are both false.44 forwards/0 steps, fast/slow/online workers0, no SAM3
-inference. Both originals contain only frame0 and pass full decode/PTS checks;
-2/2 public archives are complete (8records).7370 inputs remained identical before
-documentation, donor clean,44 native run files sealed. The single debug
-permission is consumed: no automatic repeat or production repair occurred.
-[Run report](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scene13-atlas-fullflow-20261127.w5jomx0_/result_analysis.md).
-The earlier ray-comparison limitation and failed recorder v3 evidence remain.
-All no-debug statements below describe preparation before this later request.
+**Latest pelvis-repair full-flow result (2026-11-27):** the user approved the
+narrow Scene13 anatomical-pelvis mapping repair and exactly one fresh-model
+G1-Dex3/mode2/seed17 debug-only rerun. It is CLOSED:24,906 complete50Hz ticks /
+498.12 encoded seconds /498,120 native1ms steps, then `fall`; model finish=false
+and independent evaluation is complete with geometry=false. Child/supervisor0/0
+means finalized execution, not success. Canonical pelvis now maps to
+`robot_model.base.correct_naming("support")`; native topology validation separates
+dummy freejoint holder `robot0_pelvis` from `mobilebase0_support` and physical
+contents at unprefixed `manipulator_mount`. Reset support/mount z is
+0.7593696289062499m versus dummy z=-0.03363037109375m; support/mount are rigidly
+coincident and hip-pitch/waist children attach to the mount. No spawn, fall
+threshold, donor, asset, inertia, joint range, passive dynamics, drive, reset or
+physics timing changed. The historical tick0 outcome below was incorrect
+body-frame selection, not a dynamic fall.
+
+The native adapter performed24,950 `mj_forward` calls, zero blocked or
+recording-added steps, and final time498.1199999951329s; final stage was
+`assess_adaptive_withdrawal_response`. Saved control-observation root-z minimum
+0.2700488973863918m and maximum tilt0.48970260489454576rad support the z<=.30m
+fall criterion. No final root quaternion/contact/force/torque/raw-action/substep
+history exists, so no unique physical cause is established. There were21
+accepted/activated and0 rejected actions (8 execute,13 observe), no close/grasp
+or completion transition, one attempt, no retry/slow revision, and no trained
+snapshot adoption (actor version0; frozen ScaleBFM was not trained). `model_requests=22`
+counts worker submissions, not provider calls.
+
+Actual tool records include26 SAM3 calls (25 no_detection,1 detected handle),9
+recent-evidence calls and1 attempt-summary call. Their lifecycle provenance does
+not independently archive child PID, model-load/checkpoint-at-inference or raw
+masks. Both originals have24,907 frames—frame0 plus each complete returned
+tick—with50Hz PTS0..498.12; encoder/full-decode/every-PTS checks pass and
+capture_errors is empty. Sampled images do not prove continuous visibility, door
+opening or success. Parent independently counted24 public archives,23 complete,
+and1,327 records. Sequence22 is terminal in-flight and lacks its status sidecar;
+do not use the agent's incorrect arithmetic claiming23 total archives or fabricate
+its output. All7,577 inputs matched pre/post/current before documentation, donor
+is clean, the old44 run and12 preparation originals are unchanged, and the current
+run is separately sealed. [Authoritative report](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scene13-pelvis-repair-20261127.wyaOCfUY/result_analysis.md).
+
+The separately approved Drawer→Oven batch has CLOSED: exactly one fresh-model
+Scene13/G1-Dex3 mode2 seed17 debug-only episode per task ran after Fridge. Both
+reached native construction/reset, real planning and closed-loop execution, but
+both independent evaluations are complete with geometry=false. Drawer returned363
+ticks/7.26s/7,260 steps and finish=true; its only decision was finish (1/0/0
+accepted/activated/rejected), with no SAM3, fast update or activated manipulation.
+Oven returned1,724 ticks/34.48s/34,480 steps and finish=true; it recorded2/1/0,
+activating a left-TCP approach but no close/grasp, one real SAM3 call detecting2
+candidates, fast20/10/160/5 with adopted actor0, and no retry/slow revision.
+Submissions1/2 are not provider totals: completed provider requests were3/6.
+Child/supervisor0/0 means finalized execution, not success.
+
+Both originals pass full decode/all50Hz PTS (364 Drawer and1,725 Oven frames per
+view); public traces are3/3 complete/38 records and4/4 complete/94 records.
+Parent inspected sample sheets, which do not prove continuous visibility, contact
+or final joint fraction. [Batch report](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scene13-drawer-oven-20261127.ZlO4hCK5/result_analysis.md).
+Existing plugin/YAML behavior and v1/v2/recorder-wrapper checks remain preserved;
+those earlier offline fixtures alone do not establish native recorder readiness.
+The completed recordings above are separate evidence for these episodes, not a
+success-rate experiment. [Parent closure](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/scene13-drawer-oven-20261127.ZlO4hCK5/parent_batch_closure_verification.json)
+passed before these documentation edits: all8,451 inputs matched both tasks'
+pre/post/current snapshots; Drawer49/Oven51, repaired-fridge89, historical44 and
+preparation12 seals remain unchanged, and donor is clean. No batch-matching process
+was found, but historical root-env PID918333 (2026-11-22) was left untouched and
+ordinary `ps` identifies denied-fd PID329342 as pre-existing root-owned AliSecCheck
+(2026-10-26); no bypass or signal was used. Do not claim every historical worker is
+absent. Exactly two launches are consumed: no repeat/main/other task/hardware/
+download/Mac authorization remains. These documentation edits are post-run; earlier document bytes were included in
+the freeze, whose snapshots are not rewritten. Historical tick0/preparation
+statements below are preserved.
 
 **Latest native preparation (2026-11-27):** one guarded target launch in this
 environment constructed Scene13+G1/Dex3, performed native seeded reset on the

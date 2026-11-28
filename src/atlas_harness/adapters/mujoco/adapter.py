@@ -12,6 +12,7 @@ from typing import Mapping, Sequence
 import numpy as np
 
 from .camera import RgbdSnapshot
+from .rendering import MuJoCoRenderOptions
 
 
 @dataclass(frozen=True)
@@ -62,8 +63,10 @@ class MuJoCoAdapter:
                  cancel=None, viewer=None, mj_module=None, physics_dt_s: float = PHYSICS_DT,
                  substeps_per_control_tick: int = SUBSTEPS,
                  joint_name_map: Mapping[str, str] | None = None,
-                 body_name_map: Mapping[str, str] | None = None):
+                 body_name_map: Mapping[str, str] | None = None,
+                 render_options: MuJoCoRenderOptions | None = None):
         self.model, self.data = model, data
+        self.render_options = MuJoCoRenderOptions() if render_options is None else render_options
         self._mj = _load_mujoco() if mj_module is None else mj_module
         if float(physics_dt_s) != self.PHYSICS_DT or int(substeps_per_control_tick) != self.SUBSTEPS:
             raise ValueError("MuJoCoAdapter requires the unique 1 ms × 20 physics stepper")

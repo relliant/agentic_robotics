@@ -11,6 +11,8 @@ from typing import Callable, Mapping
 
 import numpy as np
 
+from .rendering import MuJoCoRenderOptions
+
 
 @dataclass(frozen=True)
 class RgbdSnapshot:
@@ -59,8 +61,11 @@ class NativeMuJoCoCameraRenderer:
     WIDTH, HEIGHT = 640, 480
 
     def __init__(self, model, *, camera_name: str = "robot_rgbd", camera_config=None,
-                 focal_length_px: float | None = None, mj_module=None):
+                 focal_length_px: float | None = None, mj_module=None,
+                 render_options: MuJoCoRenderOptions | None = None):
         self._mj = _load_mujoco() if mj_module is None else mj_module
+        self.render_options = MuJoCoRenderOptions() if render_options is None else render_options
+        self._scene_option = self.render_options.make_scene_option(self._mj)
         if camera_config is not None:
             if not isinstance(camera_config, Mapping):
                 raise TypeError("camera_config must be a mapping when provided")
@@ -138,7 +143,7 @@ class NativeMuJoCoCameraRenderer:
     def capture(self, model, data, *, frame_id: int, sim_time_s: float) -> RgbdSnapshot:
         if self._closed:
             raise RuntimeError("native MuJoCo camera renderer is closed")
-        self._renderer.update_scene(data, camera=self._camera_id)
+        self._renderer.update_scene(data, camera=self._camera_id, scene_option=self._scene_option)
         self._renderer.disable_depth_rendering()
         rgb = self._renderer.render()
         self._renderer.enable_depth_rendering()

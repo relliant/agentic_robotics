@@ -7,6 +7,20 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Protocol, Sequence, runtime_checkable
 
+from .execution import CapturePacket, ControlCommand, RobotStateSample
+
+
+@runtime_checkable
+class ExecutionPort(Protocol):
+    """One execution backend; latest_capture must never wait for a new frame."""
+
+    def begin_episode(self) -> RobotStateSample: ...
+    def read_state(self) -> RobotStateSample: ...
+    def send_command(self, command: ControlCommand) -> None: ...
+    def latest_capture(self, *, episode_id: int, spec_version: int) -> CapturePacket | None: ...
+    def joint_limits(self, names: Sequence[str]) -> Any: ...
+    def close(self) -> None: ...
+
 
 @runtime_checkable
 class GroundingPort(Protocol):

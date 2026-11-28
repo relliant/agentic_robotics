@@ -133,10 +133,14 @@ class TaskPackage:
     reference_config: Path | None
     manifest: Path | None
     robot_config_path: Path | None = None
+    execution_config: Mapping[str, Any] | None = None
+    execution_config_path: Path | None = None
 
     @property
     def simulator_backend(self) -> str:
         """Selected simulator without importing its native implementation."""
+        if self.execution_config is not None:
+            return self.execution_config["backend"]
         return self.simulation_config.get("simulator_backend", "isaac")
 
     def inspect(self) -> dict:
@@ -152,13 +156,19 @@ class TaskPackage:
         if self.robot_config_path is not None:
             paths["robot_profile"] = self.robot_config_path
         for key in ("usd", "mjcf", "body_config", "hand_config", "urdf"):
-            if key in simulation["robot"]:
+            if key in simulation.get("robot", {}):
                 paths[f"robot_{key}"] = Path(simulation["robot"][key])
+        if self.execution_config_path is not None:
+            paths["execution_config"] = self.execution_config_path
+        if self.execution_config is not None:
+            for key in ("body_config", "hand_config", "tracker_config"):
+                if key in self.execution_config:
+                    paths[f"execution_{key}"] = Path(self.execution_config[key])
         for name, value in simulation.get("required_assets", {}).items():
             paths[f"asset:{name}"] = Path(value)
         return {"task": self.definition.public_context(), "config_path": str(self.config_path),
                 "simulator_backend": self.simulator_backend,
-                "plugin": simulation["root_plugin"],
+                "plugin": simulation.get("root_plugin"),
                 "compile_mode": "sparse_semantic" if self.definition.control_mode in {1, 2} else ("demo" if self.manifest else "reference_only"),
                 "reference_inputs": "unused for sparse control mode" if self.definition.control_mode in {1, 2} else "required",
                 "paths": {name: {"path": str(path), "exists": path.is_file()} for name, path in paths.items()},

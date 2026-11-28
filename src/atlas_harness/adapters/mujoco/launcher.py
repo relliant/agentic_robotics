@@ -11,6 +11,8 @@ import yaml
 
 from atlas_harness.adapters.hands import validate_hand_config
 
+from .rendering import MuJoCoRenderOptions
+
 
 def _mapping(path):
     value = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
@@ -176,6 +178,7 @@ def launch_mujoco(project_root, *, task_config="configs/tasks/box_transport_mujo
     robot = _robot_config(root, task["robot"])
     from .task_plugin import load_task_plugin
     plugin = load_task_plugin(task["root_plugin"], task, robot)
+    render_options = getattr(plugin, "render_options", MuJoCoRenderOptions())
     model = data = camera = viewer = adapter = None
     try:
         if cancel is not None and cancel.is_set():
@@ -205,10 +208,13 @@ def launch_mujoco(project_root, *, task_config="configs/tasks/box_transport_mujo
         actuators = _actuators(robot, plugin.actuator_names)
         control = _mapping(root / "configs/control/scalebfm.yaml")
         camera = NativeMuJoCoCameraRenderer(model, camera_name=plugin.camera_name,
-                                            camera_config=None if native else task["camera"])
+                                            camera_config=None if native else task["camera"],
+                                            render_options=render_options)
         if not headless:
             import mujoco.viewer
             viewer = mujoco.viewer.launch_passive(model, data)
+            with viewer.lock():
+                render_options.apply(viewer.opt)
         episode_index = 0
 
         def initialize(model, data):
@@ -226,6 +232,7 @@ def launch_mujoco(project_root, *, task_config="configs/tasks/box_transport_mujo
                                 episode_initializer=initialize, task_evaluator=plugin.evaluate,
                                 after_control_tick=getattr(plugin, "after_control_tick", None),
                                 cancel=cancel, viewer=viewer, mj_module=mujoco,
+                                render_options=render_options,
                                 joint_name_map=getattr(plugin, "joint_name_map", None),
                                 body_name_map=getattr(plugin, "body_name_map", None))
         yield adapter

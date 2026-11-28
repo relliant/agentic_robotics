@@ -18,6 +18,8 @@ from typing import Mapping
 
 import numpy as np
 
+from ..rendering import MuJoCoRenderOptions
+
 
 _BODY29 = (
     "left_hip_pitch_joint", "left_hip_roll_joint", "left_hip_yaw_joint",
@@ -88,6 +90,8 @@ class LocoManiLabOpenFridgePlugin:
     physics_dt_s = 0.001
     substeps_per_control_tick = 20
     root_body_name = "pelvis"
+    # RoboCasa remaps native Scene13 visuals to group 1 and collisions to group 0.
+    render_options = MuJoCoRenderOptions(geom_groups=(0, 1, 1, 0, 0, 0))
     canonical_joint_names = _BODY29 + _HAND14
     canonical_body_names = _SELECTED14
     camera_name: str | None = None
@@ -121,7 +125,20 @@ class LocoManiLabOpenFridgePlugin:
         )
         if len(hand_names) != 14 or len(set(hand_names)) != 14 or set(hand_names) != set(_HAND14):
             raise ValueError("Scene13 requires the exact independent Dex3 hand14 name set")
+        native_environment_class = config.get("native_environment_class", "IThorKitchenOpenFridge")
+        native_specs = {
+            "IThorKitchenOpenFridge": "open_fridge",
+            "IThorKitchenOpenDrawer": "open_drawer",
+            "IThorKitchenOpenOven": "open_oven",
+        }
+        if native_environment_class not in native_specs:
+            raise ValueError("Scene13 native_environment_class must select Fridge, Drawer, or Oven")
         self.plugin_config = dict(config)
+        self._native_environment_class = native_environment_class
+        self._native_spec_task = native_specs[native_environment_class]
+        self._success_hold_seconds: float | None = None
+        self._native_environment_type = None
+        self._semantic_fixture_type = None
         self._env = None
         self._mj = None
         self._model = self._data = None
@@ -225,6 +242,7 @@ class LocoManiLabOpenFridgePlugin:
             env._reset_internal()
             if float(raw_data.time) != 0.0:
                 raise RuntimeError("native Scene13 construction unexpectedly advanced MuJoCo time")
+            self._validate_native_task(env)
             self.validate_model(raw_model, mj)
             return raw_model, raw_data
         except Exception:
@@ -232,7 +250,11 @@ class LocoManiLabOpenFridgePlugin:
             raise
 
     def _construct_environment(self):
-        from robocasa.environments.ithor_kitchen.tasks.atomic.articulation import IThorKitchenOpenFridge
+        from robocasa.environments.ithor_kitchen.tasks.atomic.articulation import (
+            IThorKitchenOpenDrawer,
+            IThorKitchenOpenFridge,
+            IThorKitchenOpenOven,
+        )
         from robosuite.robots.legged_robot import LeggedRobot
         from robosuite.models.bases.leg_base_model import LegBaseModel
         from robosuite.utils.buffers import DeltaBuffer, RingBuffer
@@ -289,7 +311,13 @@ class LocoManiLabOpenFridgePlugin:
                 if isinstance(self.robot_model.base, LegBaseModel):
                     self.sim.data.qpos[self._ref_legs_joint_pos_indexes] = self.robot_model.base.init_qpos
 
-        class Scene13Environment(IThorKitchenOpenFridge):
+        native_environment = {
+            "IThorKitchenOpenFridge": IThorKitchenOpenFridge,
+            "IThorKitchenOpenDrawer": IThorKitchenOpenDrawer,
+            "IThorKitchenOpenOven": IThorKitchenOpenOven,
+        }[self._native_environment_class]
+
+        class Scene13Environment(native_environment):
             def _load_robots(self):
                 for index, (name, config) in enumerate(zip(self.robot_names, self.robot_configs)):
                     if name != "G1FloatingBody":
@@ -297,12 +325,50 @@ class LocoManiLabOpenFridgePlugin:
                     self.robots[index] = PassiveLeggedRobot(robot_type=name, idn=index, **config)
                     self.robots[index].load_model()
 
+        self._native_environment_type = Scene13Environment
+        from robocasa.models.scenes.thor_semantics import SemanticFixture
+        self._semantic_fixture_type = SemanticFixture
         return Scene13Environment(
             robots="G1FloatingBody", scene_ids=13,
             control_freq=50, hard_reset=True, load_model_on_init=False,
             use_camera_obs=False, has_renderer=False, has_offscreen_renderer=False,
             camera_names="agentview",
         )
+
+    def _validate_native_task(self, env):
+        native_type = self._native_environment_type
+        if native_type is None or not isinstance(env, native_type):
+            raise RuntimeError("Scene13 constructed the wrong native environment type")
+        if (getattr(env, "SPEC_TASK", None) != self._native_spec_task
+                or getattr(env, "BEHAVIOR", None) != "open"
+                or 13 not in tuple(getattr(env, "SUPPORTED_SCENE_IDS", ()) or ())
+                or getattr(env, "scene_name", None) != "FloorPlan13"
+                or getattr(env, "_articulation_task_spec_key", None) != ("FloorPlan13", self._native_spec_task)):
+            raise RuntimeError("Scene13 native environment does not match the selected open task")
+        fixture = getattr(env, "target_fixture", None)
+        semantic_fixture = self._semantic_fixture_type
+        if semantic_fixture is None or not isinstance(fixture, semantic_fixture):
+            raise RuntimeError("Scene13 target fixture is not a SemanticFixture")
+        spec = getattr(env, "articulation_task_spec", None)
+        if not isinstance(spec, Mapping):
+            raise RuntimeError("Scene13 native task did not load an articulation specification")
+        expected_fixture = spec.get("target_fixture")
+        expected_joint = spec.get("target_joint")
+        semantic_joint = getattr(env, "target_semantic_joint", None)
+        model_joint_names = getattr(getattr(env, "sim", None), "model", None)
+        model_joint_names = getattr(model_joint_names, "joint_names", ())
+        if (not isinstance(expected_fixture, str) or not expected_fixture
+                or not isinstance(expected_joint, str) or not expected_joint
+                or fixture.stable_id != expected_fixture
+                or getattr(env, "target_joint", None) != expected_joint
+                or getattr(semantic_joint, "name", None) != expected_joint
+                or expected_joint not in model_joint_names):
+            raise RuntimeError("Scene13 native fixture or target joint differs from its loaded specification")
+        hold_seconds = spec.get("hold_seconds")
+        if (isinstance(hold_seconds, bool) or not isinstance(hold_seconds, (int, float))
+                or not np.isfinite(hold_seconds) or hold_seconds <= 0.0):
+            raise ValueError("Scene13 native task hold_seconds must be finite and positive")
+        self._success_hold_seconds = float(hold_seconds)
 
     @staticmethod
     def _prepare_env_for_internal_reset(env):
@@ -429,6 +495,7 @@ class LocoManiLabOpenFridgePlugin:
         # collision checks, placement, jitter, clearing, and ground snap.
         with _legacy_rng(seed):
             self._env._reset_internal()
+        self._validate_native_task(self._env)
         if float(data.time) != 0.0:
             raise RuntimeError("Scene13 reset lifecycle must remain forward-only")
         self._success_started_at = None
@@ -459,7 +526,10 @@ class LocoManiLabOpenFridgePlugin:
         if not self._env._raw_success():
             self._success_started_at = None
             return {"status": "complete", "geometry_success": False}
-        complete = self._success_started_at is not None and now - self._success_started_at >= 1.0 - 1e-12
+        hold_seconds = self._success_hold_seconds
+        if hold_seconds is None:
+            return {"status": "error", "geometry_success": None, "error": "missing native Scene13 hold_seconds"}
+        complete = self._success_started_at is not None and now - self._success_started_at >= hold_seconds - 1e-12
         return {"status": "complete", "geometry_success": bool(complete)}
 
     def close(self):
