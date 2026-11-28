@@ -1,0 +1,66 @@
+--- a/realsense_ego_server.py
++++ b/realsense_ego_server.py
+@@ -34,13 +34,15 @@
+     return rs
+ 
+ 
+-def create_pipeline(width, height, fps, device_id=None, *, rs_module=None):
++def create_pipeline(width, height, fps, device_id=None, *, rs_module=None, enable_depth=False):
+     rs = _load_realsense() if rs_module is None else rs_module
+     pipeline = rs.pipeline()
+     config = rs.config()
+     if device_id:
+         config.enable_device(device_id)
+     config.enable_stream(rs.stream.color, width, height, rs.format.bgr8, fps)
++    if enable_depth:
++        config.enable_stream(rs.stream.depth, width, height, rs.format.z16, fps)
+     profile = pipeline.start(config)
+     dev = profile.get_device()
+     print(f"Camera: {dev.get_info(rs.camera_info.name)} "
+@@ -88,10 +90,15 @@
+     ap.add_argument("--height", type=int, default=480)
+     ap.add_argument("--fps", type=int, default=30)
+     ap.add_argument("--quality", type=int, default=80, help="JPEG质量1-100")
++    ap.add_argument("--aligned-depth", action="store_true", help="publish aligned depth and color intrinsics")
+     ap.add_argument("--device-id", type=str, default=None, help="RealSense序列号")
+     args = ap.parse_args()
+ 
+-    pipeline = create_pipeline(args.width, args.height, args.fps, args.device_id)
++    pipeline = create_pipeline(args.width, args.height, args.fps, args.device_id, enable_depth=args.aligned_depth)
++    if args.aligned_depth:
++        rs = _load_realsense()
++        align = rs.align(rs.stream.color)
++        depth_scale = pipeline.get_active_profile().get_device().first_depth_sensor().get_depth_scale()
+     stream_id = uuid.uuid4().hex
+     boot_path = Path("/proc/sys/kernel/random/boot_id")
+     boot_id = boot_path.read_text().strip() if boot_path.is_file() else "unknown"
+@@ -125,6 +132,8 @@
+             if not frames:
+                 continue
+             consecutive_frame_timeouts = 0
++            if args.aligned_depth:
++                frames = align.process(frames)
+             color = frames.get_color_frame()
+             if not color:
+                 continue
+@@ -145,6 +154,20 @@
+                 continue
+             # 采集器 schema: timestamps(复数){ego_view:t}, images{ego_view: raw jpeg bytes}
+             msg = build_camera_message(buf.tobytes(), timestamp_s=ts, frame_metadata=frame_metadata)
++            if args.aligned_depth:
++                depth = frames.get_depth_frame()
++                if not depth:
++                    continue
++                depth_image = np.asanyarray(depth.get_data())
++                ok, depth_buffer = cv2.imencode(".png", depth_image)
++                if not ok:
++                    continue
++                intr = color.profile.as_video_stream_profile().get_intrinsics()
++                msg["rgbd"] = {"ego_depth": {
++                    "encoding": "png_u16", "aligned_to": "ego_view",
++                    "data": depth_buffer.tobytes(), "depth_scale_m": float(depth_scale),
++                    "intrinsic": [[intr.fx, 0.0, intr.ppx], [0.0, intr.fy, intr.ppy], [0.0, 0.0, 1.0]],
++                }}
+             try:
+                 sock.send(msgpack.packb(msg, use_bin_type=True), flags=zmq.NOBLOCK)
+                 n += 1

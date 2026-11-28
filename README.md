@@ -1,5 +1,90 @@
 # ATLAS task-switchable harness
 
+## QUICKSTART：启动 ATLAS 全流程仿真
+
+在仓库根目录打开 Bash，先加载模型服务配置，再从下面两个场景中选一个运行。每次执行 `atlas run` 都会先调用配置的模型编译任务，再启动模拟器，进入从机器人观测、模型规划到冻结 ScaleBFM 控制的闭环。无需单独执行 `atlas task compile`。
+
+### 1. 准备当前终端
+
+以下示例使用本机 CUDA 和可见窗口（`DISPLAY=:1`），假定所选场景资产、ScaleBFM 和 SAM3 权重已就位。Isaac 使用根环境 `.venv`；MuJoCo 使用 `.venv-mujoco` 运行仿真，并通过根环境运行 SAM3。首次配置环境可查阅 [根环境说明](#environments) 和 [MuJoCo 安装说明](tools/mujoco/README.md#install)。
+
+确认仓库根目录的 `.env` 已配置 `BASE_URL`、`API_KEY` 和 `API_MODEL`，在同一终端执行：
+
+```bash
+set -a
+source .env
+set +a
+export DISPLAY=:1
+```
+
+### 2. 选择场景，运行一个完整调试回合
+
+**MuJoCo · Scene13 开冰箱**（原生 G1/Dex3，模式 2）。模型根据机器人观测给出双手 TCP 和骨盆目标。保留 `--sam3-config`，让感知工具使用根环境中已安装的 SAM3。
+
+```bash
+.venv-mujoco/bin/atlas run \
+  --task-config configs/tasks/locomanilab_open_fridge_scene13.yaml \
+  --robot-config configs/robots/locomanilab_g1_dex3_mujoco.yaml \
+  --control-mode 2 \
+  --sam3-config configs/services/sam3_mujoco.yaml \
+  --debug-only --seed 17
+```
+
+同场景也支持[开抽屉](configs/tasks/locomanilab_open_drawer_scene13.yaml)和[开烤箱](configs/tasks/locomanilab_open_oven_scene13.yaml)。将 `--task-config` 的路径换成对应的 YAML 即可。
+
+**Isaac · 原始仓库搬箱**（ScaleTrack G1/Revo2，模式 7）。任务配置已指定官方机器人演示和全身参考动作。接受 Isaac/Omniverse EULA 后执行：
+
+```bash
+OMNI_KIT_ACCEPT_EULA=Y .venv/bin/atlas run \
+  --task-config configs/tasks/box_transport.yaml \
+  --debug-only --seed 17
+```
+
+### 3. 可选：启动时录制机器人视角和第三人称视角
+
+需要录像时，先完成第 1 步，然后**直接选择下面一条录像命令，跳过第 2 步**。录像器会调用模型服务并启动一个调试回合，将同一回合的两个视角分别写成 50 fps MP4。示例使用当前工作区 `tmp/diagnostics` 中的临时脚本，需要保留这些脚本并安装 `ffmpeg`、`ffprobe`；仅克隆 Git 仓库不会带上录像器。
+
+**MuJoCo · Scene13**　在仓库根目录的第一个终端执行。将 `scene=fridge` 改为 `drawer` 或 `oven` 可切换任务。三个入口均使用 G1/Dex3、模式 2 和种子 17。
+
+```bash
+scene=fridge
+recorder="$PWD/tmp/diagnostics/scene13-render-fix-20261127.yexn55ne/recorder_v5"
+mkdir -p "$recorder/outputs"
+record_dir=$(mktemp -d "$recorder/outputs/$scene.XXXXXXXX")/run
+printf '选镜头时，在第二个终端执行：cd %q\n' "$record_dir"
+MUJOCO_GL=glfw ATLAS_MUJOCO_RECORDING_OUTPUT="$record_dir" \
+  ATLAS_MUJOCO_RECORDER_HELPER="$PWD/tmp/diagnostics/mujoco-recording-wrapper-v4-20261127.bfNRov/mujoco_episode_recording.py" \
+  .venv-mujoco/bin/python -u "$recorder/$scene/run_fullflow.py"
+```
+
+仿真复位后会停在第 0 帧等待选镜头。在**第二个终端**执行上面打印的 `cd` 命令。等 `preview_ready.json` 出现后，打开该目录的 `spectator_previews.png`，挑选能同时看到机器人和目标的机位。下面以 `0` 为例，可换成预览图中的 `0`–`7`；保存选择后，第一个终端会自动继续。
+
+```bash
+printf '{"candidate": 0}\n' > spectator_selection.tmp && mv spectator_selection.tmp spectator_selection.json
+```
+
+回合结束后，在该目录查看 `recording/robot_rgb.mp4`（机器人）、`recording/spectator.mp4`（第三人称）和 `recording/capture_manifest.json`（采集记录）。此版 MuJoCo 录像入口已做离线检查，尚未用它验证新的原生回合。
+
+**Isaac · 原始仓库搬箱**　在完成第 1 步并接受 Isaac/Omniverse EULA 后执行。录像器沿用任务配置中的 G1/Revo2 和模式 7，自动设置第三人称相机。
+
+```bash
+record_dir=$(mktemp -d "$PWD/tmp/diagnostics/isaac-box.XXXXXXXX")/run
+printf '录像输出目录：%s\n' "$record_dir"
+.venv/bin/python tmp/diagnostics/isaac_full_task_recording.py "$record_dir" \
+  --task-config configs/tasks/box_transport.yaml \
+  --debug-only --seed 17 \
+  --model-trace-output "$record_dir/public_trace"
+```
+
+在打印的目录查看 `debug/robot_view.mp4`（机器人）和 `debug/third_person.mp4`（第三人称）。`video_verification.json` 给出解码和逐帧时间戳检查结果，`debug/capture_manifest.json` 记录回合与采集信息。
+
+### 4. 查看结果或运行正式组
+
+- `--debug-only` 运行一个独立调试回合。若只运行正式组，将它替换为 `--no-debug --episodes 10`。省略这两种调试选项时，默认先运行一个调试回合，再运行十个正式回合。
+- 回合结束后查看终端的 JSON 摘要。`model_declared_finish` 表示模型是否宣布完成；独立物理评估的 `status` 和 `geometry_success` 给出模拟器的评估状态和几何判定。
+- 普通 `atlas run` 可追加 `--model-trace-output tmp/atlas-trace` 保存公开模型事件，每次运行选用新目录。第 3 步的两个录像示例已将事件写入各自输出目录的 `public_trace/`。若要把这些事件叠加到已有录像上，见[公开过程回放说明](docs/model_process_video.md#offline-rendering)。
+
+
 This project independently implements the [approved reproduction plan](/home/sia_luo/Project/agentic_robotics/ATLAS_REPRODUCTION_PLAN.md), not the official ATLAS harness. Shared infrastructure now accepts explicit task packages through `--task-config`; the default task remains original Arena warehouse box transport with G1 body29 and articulated Revo2 hands. Task switching does not imply arbitrary robot support or successful physical execution.
 
 ## Fixed ScaleBFM conditioning modes (2026-11-25)

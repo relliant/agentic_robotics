@@ -5,6 +5,7 @@ protocol deliberately has no project-imposed payload or detection-count limits.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -62,6 +63,30 @@ def decode_array(value: Any) -> np.ndarray:
     if array.shape != tuple(shape) or array.dtype.fields is not None or array.dtype.hasobject:
         raise ValueError("SAM3 protocol array shape does not match metadata")
     return array
+
+
+@dataclass(frozen=True)
+class RgbSample:
+    frame_id: int
+    episode_id: int
+    spec_version: int
+    rgb: np.ndarray
+
+
+def encode_rgb(frame: RgbdFrame) -> dict[str, Any]:
+    return {"frame_id": frame.frame_id, "episode_id": frame.episode_id,
+            "spec_version": frame.spec_version, "rgb": encode_array(frame.rgb)}
+
+
+def decode_rgb(value: Any) -> RgbSample:
+    keys = ("frame_id", "episode_id", "spec_version")
+    if (not isinstance(value, dict) or set(value) != {*keys, "rgb"}
+            or any(type(value[key]) is not int for key in keys)):
+        raise ValueError("invalid SAM3 RGB sample identity")
+    rgb = decode_array(value["rgb"])
+    if rgb.dtype != np.uint8 or rgb.ndim != 3 or rgb.shape[2] != 3:
+        raise ValueError("expected a uint8 HWC RGB sample")
+    return RgbSample(*(value[key] for key in keys), rgb)
 
 
 def encode_frame(frame: RgbdFrame) -> dict[str, Any]:

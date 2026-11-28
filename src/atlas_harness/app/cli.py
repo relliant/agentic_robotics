@@ -211,7 +211,7 @@ def _task_package(a: argparse.Namespace):
     return load_task_package(a.task_config, project_root=PROJECT_ROOT,
                              manifest=a.manifest, source_references=sources or None,
                              reference_config=a.reference_config, robot_config=a.robot_config,
-                             control_mode=a.control_mode)
+                             control_mode=a.control_mode, execution_config=getattr(a, "execution_config", None))
 
 
 def _task_inspect(a: argparse.Namespace) -> None:
@@ -251,8 +251,15 @@ def _experiment(a: argparse.Namespace) -> None:
     if a.episodes < 1:
         raise ValueError("episodes must be positive")
     compiled, config, package = _compile_demo(a)
-    run_experiment = (run_isaac_experiment if package.simulator_backend == "isaac"
-                      else run_mujoco_experiment)
+    if package.simulator_backend == "g1_edu_real":
+        from atlas_harness.app.runtime import run_g1_real_experiment
+        run_experiment = run_g1_real_experiment
+    elif package.simulator_backend == "isaac":
+        run_experiment = run_isaac_experiment
+    elif package.simulator_backend == "mujoco":
+        run_experiment = run_mujoco_experiment
+    else:
+        raise ValueError(f"unsupported execution backend: {package.simulator_backend}")
     panel_factory = None
     if not a.headless and package.simulator_backend == "isaac":
         # Imported/constructed only after run_isaac_experiment has launched Kit.
@@ -285,6 +292,8 @@ def _task_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--task-config", type=Path, default=PROJECT_ROOT / "configs/tasks/box_transport.yaml")
     parser.add_argument("--robot-config", type=Path,
                         help="optional whole-robot profile; replaces only the task's hardware selection")
+    parser.add_argument("--execution-config", type=Path,
+                        help="execution backend configuration; overrides a schema-v4 task reference")
     parser.add_argument("--control-mode", type=int, choices=(1, 2, 7),
                         help="fixed ScaleBFM control mode; defaults to the task declaration or historical mode 7")
     parser.add_argument("--reference", action="append", metavar="ID=PATH",

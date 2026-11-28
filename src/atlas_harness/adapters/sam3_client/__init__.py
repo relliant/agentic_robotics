@@ -6,6 +6,7 @@ import numpy as np
 
 from atlas_harness.core.grounding import RgbdFrame, Segmentation
 from .process import Sam3ProcessSegmenter
+from .protocol import RgbSample
 
 
 class Sam3Segmenter:
@@ -23,7 +24,7 @@ class Sam3Segmenter:
         self.model.eval().requires_grad_(False)
         self.processor = Sam3Processor(self.model, device=device, confidence_threshold=confidence)
 
-    def segment(self, frame: RgbdFrame, phrase: str) -> Segmentation:
+    def segment(self, frame: RgbdFrame | RgbSample, phrase: str) -> Segmentation:
         from PIL import Image
         if not isinstance(phrase, str) or not phrase.strip():
             raise ValueError("segmentation phrase must be nonempty")

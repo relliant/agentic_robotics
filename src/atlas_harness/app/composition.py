@@ -203,14 +203,20 @@ class TrackingLoop:
         packet = self.execution.latest_capture(episode_id=episode_id, spec_version=spec_version)
         if packet is None:
             return None
-        capture = (packet.frame, self._tcp(packet.state).reshape(2, 3).copy())
+        image = packet.frame
+        frame = RgbdFrame(image.frame_id, image.episode_id, image.spec_version, image.timestamp,
+                          np.array(image.rgb, copy=True), np.array(image.depth, copy=True),
+                          np.array(image.intrinsic, copy=True), np.array(image.camera_position, copy=True),
+                          np.array(image.camera_quaternion_wxyz, copy=True))
+        capture = (frame, self._tcp(packet.state).reshape(2, 3).copy())
         return (*capture, self.measured_poses_world(packet.state)) if include_poses else capture
 
     def start_episode(self) -> None:
         if self.pending or self._active_attempt:
             raise RuntimeError("finish the active attempt before resetting an episode")
         self._initial_reference_pending = False
-        self.observation = self.simulator.reset_episode()
+        self._deferred_transition = None
+        self.observation = self.execution.begin_episode()
         self.tracker.reset(self._state(self.observation))
         self._initial_reference_pending = self.targets is None
         if self.targets is not None:
@@ -270,7 +276,7 @@ class TrackingLoop:
         from atlas_harness.core.reference_entry import build_reference_entry
         if self.startup_fk is None or self.startup_entry is None:
             raise RuntimeError("reference entry needs the configured stateless FK")
-        limits = self.simulator.reference_joint_position_limits(preview.aligned_target.joint_names)
+        limits = self.execution.joint_limits(preview.aligned_target.joint_names)
         return build_reference_entry(preview.source_endpoint, preview.aligned_target,
                                      fk=self.startup_fk, config=self.startup_entry,
                                      joint_position_limits=limits)
@@ -290,6 +296,10 @@ class TrackingLoop:
         from atlas_harness.learning.replay import Transition
         if not self._active_attempt:
             raise RuntimeError("no active attempt to finish")
+        # An unresolved asynchronous sample cannot be assigned a fabricated successor.
+        if self._deferred_transition is not None:
+            self.dropped_transitions += 1
+            self._deferred_transition = None
         while self.pending:
             c, n, control, c_next, phase, tick = self.pending[0]
             transition = Transition(c, n, control.u, control.x, c_next, bool(success),
@@ -339,10 +349,26 @@ class TrackingLoop:
             rotations[:, index] = [frame["pelvis"]["quaternion_wxyz"] for frame in window]
         return positions, rotations
 
+    def _complete_deferred_transition(self, observation):
+        pending = self._deferred_transition
+        if pending is None or observation.sim_time_s <= pending[0]:
+            return
+        _, c, n, control, phase, tick = pending
+        if len(self.pending) == self.pending.maxlen:
+            self.dropped_transitions += 1
+        self.pending.append((c, n, control, self.torch.as_tensor(self._tcp(observation), dtype=self.torch.float32),
+                             phase, tick))
+        self._deferred_transition = None
+
     def tick(self, *, adaptation_enabled: bool, hand_stages: Mapping[str, str]):
         from atlas_harness.adapters.scalebfm.types import FutureReference
         if self.observation is None:
             raise RuntimeError("start_episode must precede physical control")
+        if getattr(self.execution, "deferred_feedback", False):
+            self.observation = self.execution.read_state()
+            self._complete_deferred_transition(self.observation)
+            if self.observation.fell and not self._control_fault:
+                return self.observation
         if self.observation.fell or self._control_fault:
             raise RuntimeError("fallen/faulted episode cannot continue tracking")
         self._initial_reference_pending = False
@@ -394,25 +420,46 @@ class TrackingLoop:
         future = FutureReference(self.torch.as_tensor(positions, dtype=self.torch.float32).unsqueeze(0),
                                  self.torch.as_tensor(rotations, dtype=self.torch.float32).unsqueeze(0), names)
         try:
+            # Do not attribute a later measurement to an older action after
+            # another command has been sent against the same stale sample.
+            if self._deferred_transition is not None:
+                self.dropped_transitions += 1
+                self._deferred_transition = None
             output = self.tracker.act(self._state(self.observation), future)
             targets = dict(zip(output.joint_names, output.q_target[0].detach().cpu().tolist()))
+            hand_targets, normalized = {}, {}
+            occupied = set(targets)
             for side, hand in self.hands.items():
                 hand.set_stage(hand_stages[side])
-                hand_targets = hand.step().all_revolute_joints
-                if set(hand_targets) & set(targets):
+                command = hand.step()
+                hand_targets[side] = command.all_revolute_joints
+                normalized[side] = getattr(command, "normalized", {})
+                if occupied & set(hand_targets[side]):
                     raise ValueError("body and hand joint targets overlap")
-                targets.update(hand_targets)
-            following = self.simulator.control_tick(targets)
+                occupied.update(hand_targets[side])
+            sent_at = self.execution.send_command(ControlCommand(targets, hand_targets, normalized))
+            if getattr(self.execution, "deferred_feedback", False):
+                if sent_at is None or not np.isfinite(sent_at) or sent_at < self.observation.sim_time_s:
+                    raise ValueError("asynchronous command needs a post-send time in the state clock")
+            following = self.execution.read_state()
         except Exception:
             # Tracker history or physics may already have advanced: do not retry
             # a failed tick as though it were an unchanged world.
             self._control_fault = True
             raise
         if adaptation:
-            if len(self.pending) == self.pending.maxlen:
-                self.dropped_transitions += 1
-            self.pending.append((c, n, control, self.torch.as_tensor(self._tcp(following), dtype=self.torch.float32),
-                                 self.attempt_kind, self.tick_index))
+            if getattr(self.execution, "deferred_feedback", False):
+                if self._deferred_transition is None:
+                    self._deferred_transition = (sent_at, c, n, control,
+                                                 self.attempt_kind, self.tick_index)
+                    self._complete_deferred_transition(following)
+                else:
+                    self.dropped_transitions += 1
+            else:
+                if len(self.pending) == self.pending.maxlen:
+                    self.dropped_transitions += 1
+                self.pending.append((c, n, control, self.torch.as_tensor(self._tcp(following), dtype=self.torch.float32),
+                                     self.attempt_kind, self.tick_index))
         self.observation = following
         self._last_commanded_tcp = commanded.copy()
         self._last_nominal_tcp = nominal.copy()

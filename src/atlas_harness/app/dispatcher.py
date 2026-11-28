@@ -432,6 +432,8 @@ class ModelDispatcher:
         if callable(getattr(self.tracking, "measured_poses_world", None)):
             capture_options["include_poses"] = True
         capture = self.tracking.perception_capture(**capture_options)
+        if capture is None:
+            return
         frame = capture[0]
         source = FrameSource(frame.frame_id, frame.timestamp, self.context)
         if self.frames and source.frame_id <= self.frames[-1][0].frame_id:

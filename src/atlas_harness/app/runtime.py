@@ -323,7 +323,7 @@ def compose_application(*, simulator, project_root: str | Path | None = None,
                         tracker_config="configs/control/scalebfm.yaml", robot_config="configs/robots/g1_body.yaml",
                         hand_config="configs/robots/revo2.yaml", fast_config="configs/control/fast.yaml",
                         tracker_device="cuda", learner_device="cpu", pending_capacity=4096,
-                        definition=None, control_mode=None) -> AtlasApplication:
+                        definition=None, control_mode=None, online_updates=True) -> AtlasApplication:
     """Explicitly load local configuration/weights, without starting any worker.
 
     Empty/mismatched catalogs fail before checkpoint loading. Real scene creation
@@ -396,7 +396,11 @@ def compose_application(*, simulator, project_root: str | Path | None = None,
         if mode != 7:
             scope_fields.update(control_mode=mode, target_semantics="world-tcp-pose-v1")
         scope = hashlib.sha256(json.dumps(scope_fields, sort_keys=True, allow_nan=False).encode()).hexdigest()
-    worker = FastTrainingWorker(FastLearner(fast, device=learner_device, scope=scope))
+    configure_tracker = getattr(simulator, "configure_tracker", None)
+    if configure_tracker is not None:
+        configure_tracker(tracker, control, robot)
+    worker = FastTrainingWorker(FastLearner(fast, device=learner_device, scope=scope),
+                                online_updates=online_updates)
     tracking = TrackingLoop(
         simulator, tracker, None if catalog is None else catalog.manager(),
         {side: create_hand_controller(hands, side=side, dt=.02) for side in ("left", "right")}, hands,
@@ -412,7 +416,7 @@ def run_isaac_task(compiled, *, client_factory, client_options: dict,
                    task_config="configs/tasks/box_transport.yaml", demo_manifest=None, sam3_config=None,
                    device="cuda:0", learner_device="cpu", headless=True, seed=None, cancel=None,
                    dispatcher_config: DispatcherConfig | None = None,
-                   reference_sources=None, model_trace_output=None, robot_profile_config=None, control_mode=None):
+                   reference_sources=None, model_trace_output=None, robot_profile_config=None, control_mode=None, execution_config=None):
     """Run only an Isaac task, retaining the historical explicit entry point."""
     return _run_simulation_task(**locals(), simulator_backend="isaac")
 
@@ -422,7 +426,24 @@ def run_mujoco_task(compiled, **options):
     return _run_simulation_task(compiled, **options, simulator_backend="mujoco")
 
 
+def run_g1_real_task(compiled, **options):
+    """Run one compiled task on the explicitly selected G1 execution port."""
+    return _run_simulation_task(compiled, **options, simulator_backend="g1_edu_real")
+
+
+def _backend_inputs(package):
+    if package.simulator_backend == "g1_edu_real":
+        settings = package.execution_config
+        return settings, {"robot_config": settings["body_config"], "hand_config": settings["hand_config"],
+                          "tracker_config": settings["tracker_config"], "online_updates": settings["online_updates"]}
+    robot = package.simulation_config["robot"]
+    return package.simulation_config, {"robot_config": robot["body_config"], "hand_config": robot["hand_config"]}
+
+
 def _simulation_launcher(backend):
+    if backend == "g1_edu_real":
+        from atlas_harness.adapters.g1_real.adapter import launch_g1_real
+        return launch_g1_real
     if backend == "isaac":
         from atlas_harness.adapters.isaac_arena.launcher import launch_isaac_arena
         return launch_isaac_arena
@@ -438,7 +459,7 @@ def _run_simulation_task(compiled, *, client_factory, client_options: dict,
                    device="cuda:0", learner_device="cpu", headless=True, seed=None, cancel=None,
                    dispatcher_config: DispatcherConfig | None = None,
                    reference_sources=None, model_trace_output=None, robot_profile_config=None, control_mode=None,
-                   simulator_backend):
+                   simulator_backend, execution_config=None):
     """Own the real scene and application lifetimes around an already compiled task.
 
     Optional local tools are enabled only by explicit configuration. Compilation
@@ -459,7 +480,8 @@ def _run_simulation_task(compiled, *, client_factory, client_options: dict,
     from .reference_preparation import prepare_task_catalog
     package = load_task_package(task_config, project_root=root, manifest=demo_manifest,
                                 source_references=reference_sources, reference_config=reference_config,
-                                robot_config=robot_profile_config, control_mode=control_mode)
+                                robot_config=robot_profile_config, control_mode=control_mode,
+                                **({} if execution_config is None else {"execution_config": execution_config}))
     if package.simulator_backend != simulator_backend:
         raise ValueError(f"this entry point requires a {simulator_backend} task package")
     if package.definition != compiled.definition:
@@ -483,13 +505,13 @@ def _run_simulation_task(compiled, *, client_factory, client_options: dict,
             raise ValueError("runtime demo must match the compiled demonstration")
     sam3 = None if sam3_config is None else partial(create_sam3_tool, project_root=root, config_path=sam3_config)
     demo = None if demo_manifest is None else demo_reader_factory(demo_manifest, project_root=root)
+    raw_config, controller_options = _backend_inputs(package)
     launcher = _simulation_launcher(simulator_backend)
     with launcher(root, task_config=task_config, headless=headless, device=device,
-                  seed=seed, cancel=cancel, raw_task_config=package.simulation_config) as simulator:
+                  seed=seed, cancel=cancel, raw_task_config=raw_config) as simulator:
         with compose_application(simulator=simulator, project_root=root, reference_config=reference_config,
                                  reference_catalog=catalog, definition=package.definition,
-                                 robot_config=package.simulation_config["robot"]["body_config"],
-                                 hand_config=package.simulation_config["robot"]["hand_config"],
+                                 **controller_options,
                                  tracker_device=device, learner_device=learner_device) as application:
             return application.run_episode(
                 compiled, client_factory=client_factory, client_options=client_options,
@@ -508,7 +530,7 @@ def run_isaac_experiment(compiled, *, client_factory, client_options: dict, medi
                          learner_device="cpu", headless: bool = False, cancel=None,
                          progress: ProgressCallback | None = None, panel_factory=None,
                          task_package=None, model_trace_output=None, robot_profile_config=None,
-                         control_mode=None) -> ExperimentSummary:
+                         control_mode=None, execution_config=None) -> ExperimentSummary:
     """Run the historical Isaac debug/main lifecycle; never select another engine."""
     return _run_simulation_experiment(**locals(), simulator_backend="isaac")
 
@@ -516,6 +538,11 @@ def run_isaac_experiment(compiled, *, client_factory, client_options: dict, medi
 def run_mujoco_experiment(compiled, **options) -> ExperimentSummary:
     """Run a MuJoCo debug/main group with isolated applications and one simulator."""
     return _run_simulation_experiment(compiled, **options, simulator_backend="mujoco")
+
+
+def run_g1_real_experiment(compiled, **options) -> ExperimentSummary:
+    """Run the selected G1 task over measured state and a single physical command owner."""
+    return _run_simulation_experiment(compiled, **options, simulator_backend="g1_edu_real")
 
 
 def _run_simulation_experiment(compiled, *, client_factory, client_options: dict, media_scopes=(),
@@ -527,7 +554,7 @@ def _run_simulation_experiment(compiled, *, client_factory, client_options: dict
                          learner_device="cpu", headless: bool = False, cancel=None,
                          progress: ProgressCallback | None = None, panel_factory=None,
                          task_package=None, model_trace_output=None, robot_profile_config=None,
-                         control_mode=None, simulator_backend) -> ExperimentSummary:
+                         control_mode=None, simulator_backend, execution_config=None) -> ExperimentSummary:
     """Run an isolated debug episode, then a fresh persistent learning group.
 
     The group owns one simulator/application and carries forward only learner state
@@ -556,11 +583,14 @@ def _run_simulation_experiment(compiled, *, client_factory, client_options: dict
     # during the mandatory runtime reload unless the caller explicitly conflicts.
     if task_package is not None and robot_profile_config is None:
         robot_profile_config = task_package.robot_config_path
+    if task_package is not None and execution_config is None:
+        execution_config = getattr(task_package, "execution_config_path", None)
     if task_package is not None and control_mode is None:
         control_mode = task_package.definition.control_mode
     package = load_task_package(task_config, project_root=root, manifest=demo_manifest,
                                 source_references=reference_sources, reference_config=reference_config,
-                                robot_config=robot_profile_config, control_mode=control_mode)
+                                robot_config=robot_profile_config, control_mode=control_mode,
+                                **({} if execution_config is None else {"execution_config": execution_config}))
     if package.simulator_backend != simulator_backend:
         raise ValueError(f"this entry point requires a {simulator_backend} task package")
     if task_package is not None and package != task_package:
@@ -580,8 +610,6 @@ def _run_simulation_experiment(compiled, *, client_factory, client_options: dict
             raise ValueError("runtime demo must match the compiled demonstration")
     elif compiled.demo_id is not None:
         raise ValueError("reference-only task cannot run a demonstration-bound compilation")
-    robot_config = package.simulation_config["robot"]["body_config"]
-    hand_config = package.simulation_config["robot"]["hand_config"]
     task_catalog = None
     if package.definition.control_mode == 7:
         base_catalog = load_reference_catalog(reference_config, project_root=root)
@@ -597,9 +625,10 @@ def _run_simulation_experiment(compiled, *, client_factory, client_options: dict
     latest = compiled
     # Debug and main applications own isolated learners over one simulator
     # lifetime (also preserving Isaac's process-singleton Kit ownership).
+    raw_config, controller_options = _backend_inputs(package)
     launcher = _simulation_launcher(simulator_backend)
     with launcher(root, task_config=task_config, headless=headless, device=device,
-                  seed=seed, cancel=cancel, raw_task_config=package.simulation_config) as simulator:
+                  seed=seed, cancel=cancel, raw_task_config=raw_config) as simulator:
         if panel_factory is not None:
             panel = panel_factory()
         try:
@@ -607,7 +636,7 @@ def _run_simulation_experiment(compiled, *, client_factory, client_options: dict
                 with compose_application(simulator=simulator, project_root=root,
                                          reference_config=reference_config, reference_catalog=task_catalog,
                                          tracker_device=device, learner_device=learner_device,
-                                         robot_config=robot_config, hand_config=hand_config,
+                                         **controller_options,
                                          definition=package.definition) as debug_application:
                     debug_result = debug_application.run_episode(
                         compiled, client_factory=client_factory, client_options=client_options,
@@ -625,7 +654,7 @@ def _run_simulation_experiment(compiled, *, client_factory, client_options: dict
                                          reference_config=reference_config,
                                          reference_catalog=task_catalog, tracker_device=device,
                                          learner_device=learner_device, definition=package.definition,
-                                         robot_config=robot_config, hand_config=hand_config) as application:
+                                         **controller_options) as application:
                     for _ in range(episodes):
                         if cancel is not None and cancel.is_set():
                             break
@@ -722,7 +751,13 @@ def run_dispatcher(dispatcher: ModelDispatcher, *, cancel=None,
         return dispatcher.success, dispatcher.reason
     finally:
         try:
-            dispatcher.close()
+            execution = getattr(dispatcher.tracking, "execution", None)
+            end_episode = getattr(execution, "end_episode", None)
+            if end_episode is not None:
+                end_episode()
         finally:
-            if handoff is not None:
-                handoff.close()
+            try:
+                dispatcher.close()
+            finally:
+                if handoff is not None:
+                    handoff.close()

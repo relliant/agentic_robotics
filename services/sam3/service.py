@@ -40,7 +40,7 @@ def main(*, segmenter_factory=None, stdin=None, stdout=None, argv=None) -> int:
         protocol_stdout = os.fdopen(protocol_fd, "w", buffering=1, closefd=True)
     segmenter = None
     try:
-        from atlas_harness.adapters.sam3_client.protocol import decode_frame, encode_segmentation
+        from atlas_harness.adapters.sam3_client.protocol import decode_frame, decode_rgb, encode_segmentation
         if segmenter_factory is None:
             from atlas_harness.adapters.sam3_client import Sam3Segmenter
             segmenter_factory = Sam3Segmenter
@@ -52,12 +52,13 @@ def main(*, segmenter_factory=None, stdin=None, stdout=None, argv=None) -> int:
                 request = json.loads(line)
                 if not isinstance(request, dict) or set(request) != {"id", "method", "arguments"}:
                     raise ValueError("invalid SAM3 service request")
-                if type(request["id"]) is not int or request["method"] != "segment" or not isinstance(request["arguments"], dict):
+                if type(request["id"]) is not int or request["method"] not in ("segment", "segment_rgb") or not isinstance(request["arguments"], dict):
                     raise ValueError("invalid SAM3 service request")
                 arguments = request["arguments"]
                 if set(arguments) != {"frame", "phrase"}:
                     raise ValueError("invalid SAM3 segment arguments")
-                frame, phrase = decode_frame(arguments["frame"]), arguments["phrase"]
+                decode = decode_rgb if request["method"] == "segment_rgb" else decode_frame
+                frame, phrase = decode(arguments["frame"]), arguments["phrase"]
                 if not isinstance(phrase, str) or not phrase.strip():
                     raise ValueError("segmentation phrase must be nonempty")
                 if segmenter is None:

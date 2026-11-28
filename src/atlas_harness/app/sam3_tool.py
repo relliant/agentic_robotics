@@ -85,9 +85,10 @@ class Sam3RgbdTool:
     """Callable cached-frame tool with model creation deferred until first use."""
 
     def __init__(self, checkpoint: str | Path, *, device: str = "cuda", confidence: float = .5,
-                 max_depth_m: float = 6.0, segmenter_factory: Callable[..., Any] | None = None):
-        self.checkpoint = Path(checkpoint).resolve()
-        if not self.checkpoint.is_file():
+                 max_depth_m: float = 6.0, segmenter_factory: Callable[..., Any] | None = None,
+                 remote_checkpoint: bool = False):
+        self.checkpoint = Path(checkpoint) if remote_checkpoint else Path(checkpoint).resolve()
+        if not remote_checkpoint and not self.checkpoint.is_file():
             raise FileNotFoundError(f"local SAM3 checkpoint not found: {self.checkpoint}")
         if not isinstance(device, str) or not device.strip():
             raise ValueError("SAM3 device must be nonempty")
@@ -137,6 +138,13 @@ def create_sam3_tool(*, project_root: str | Path,
         config = yaml.safe_load(stream)
     if not isinstance(config, Mapping):
         raise ValueError("SAM3 configuration must be a mapping")
+    ssh_host = config.get("ssh_host")
+    if ssh_host is not None:
+        if (not isinstance(ssh_host, str) or not ssh_host.strip() or config.get("process") is not True
+                or not isinstance(config.get("remote_project_root"), str)
+                or not Path(config["remote_project_root"]).is_absolute()):
+            raise ValueError("SSH SAM3 requires process=true, ssh_host and an absolute remote_project_root")
+        root = Path(config["remote_project_root"])
     checkpoint = Path(config["checkpoint"])
     if not checkpoint.is_absolute():
         checkpoint = root / checkpoint
@@ -153,10 +161,10 @@ def create_sam3_tool(*, project_root: str | Path,
         python = Path(interpreter)
         if not python.is_absolute():
             python = root / python
-        factory = partial(Sam3ProcessSegmenter, python=python, project_root=root)
+        factory = partial(Sam3ProcessSegmenter, python=python, project_root=root, ssh_host=ssh_host)
     return Sam3RgbdTool(
         checkpoint, device=str(config.get("device", "cuda")),
         confidence=float(config.get("confidence", .5)),
         max_depth_m=float(config.get("max_depth_m", 6.0)),
-        segmenter_factory=factory,
+        segmenter_factory=factory, remote_checkpoint=ssh_host is not None,
     )

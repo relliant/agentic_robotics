@@ -5,12 +5,14 @@ import json
 import os
 from pathlib import Path
 import select
+import re
+import shlex
 import subprocess
 import threading
 from typing import Any
 
 from atlas_harness.core.grounding import RgbdFrame, Segmentation
-from .protocol import decode_segmentation, encode_frame
+from .protocol import decode_segmentation, encode_frame, encode_rgb
 
 
 class Sam3ProcessSegmenter:
@@ -18,13 +20,20 @@ class Sam3ProcessSegmenter:
 
     def __init__(self, checkpoint: str | Path, *, device: str = "cuda", confidence: float = .5,
                  python: str | Path | None = None, project_root: str | Path | None = None,
-                 service_module: str = "services.sam3.service"):
-        self.checkpoint = Path(checkpoint).resolve(strict=True)
-        self.root = Path(project_root or Path(__file__).resolve().parents[4]).resolve()
+                 service_module: str = "services.sam3.service", ssh_host: str | None = None):
+        self.ssh_host = ssh_host
+        if ssh_host is not None and (not isinstance(ssh_host, str) or
+                not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.@-]*", ssh_host)):
+            raise ValueError("expected a configured SAM3 SSH destination")
+        self.checkpoint = Path(checkpoint) if ssh_host else Path(checkpoint).resolve(strict=True)
+        root = Path(project_root or Path(__file__).resolve().parents[4])
+        self.root = root if ssh_host else root.resolve()
+        if ssh_host and not (self.root.is_absolute() and self.checkpoint.is_absolute()):
+            raise ValueError("remote SAM3 project and checkpoint paths must be absolute")
         self.python = Path(python or self.root / ".venv/bin/python")
         if not self.python.is_absolute():
             self.python = (self.root / self.python).absolute()
-        if not self.python.is_file():
+        if not ssh_host and not self.python.is_file():
             raise FileNotFoundError(f"SAM3 service interpreter not found: {self.python}")
         if not isinstance(service_module, str) or not service_module:
             raise ValueError("SAM3 service module must be nonempty")
@@ -57,10 +66,17 @@ class Sam3ProcessSegmenter:
                 raise RuntimeError(f"SAM3 service exited unexpectedly (exit={exited.returncode})")
             env = {key: value for key, value in os.environ.items() if key not in {"PYTHONPATH", "PYTHONHOME"}}
             env["PYTHONNOUSERSITE"] = "1"
+            args = [str(self.python), "-u", "-m", self._service_module, "--checkpoint", str(self.checkpoint),
+                    "--device", self.device, "--confidence", str(self.confidence), "--parent-pid"]
+            if self.ssh_host:
+                # exec preserves the remote shell's parent for the Linux parent-death check.
+                command = f'cd {shlex.quote(str(self.root))} && exec {shlex.join(args)} "$PPID"'
+                args = ["ssh", "-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "--", self.ssh_host, command]
+            else:
+                args.append(str(os.getpid()))
             self._process = subprocess.Popen(
-                [str(self.python), "-u", "-m", self._service_module, "--checkpoint", str(self.checkpoint),
-                 "--device", self.device, "--confidence", str(self.confidence), "--parent-pid", str(os.getpid())],
-                cwd=self.root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=None, bufsize=0,
+                args, cwd=None if self.ssh_host else self.root,
+                env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=None, bufsize=0,
             )
             return self._process
 
@@ -103,7 +119,9 @@ class Sam3ProcessSegmenter:
             with self._state_lock:
                 self._sequence += 1
                 request_id = self._sequence
-            request = {"id": request_id, "method": "segment", "arguments": {"frame": encode_frame(frame), "phrase": phrase}}
+            payload = encode_rgb(frame) if self.ssh_host else encode_frame(frame)
+            request = {"id": request_id, "method": "segment_rgb" if self.ssh_host else "segment",
+                       "arguments": {"frame": payload, "phrase": phrase}}
             try:
                 assert process.stdin is not None and process.stdout is not None
                 data = (json.dumps(request, allow_nan=False, separators=(",", ":")) + "\n").encode()

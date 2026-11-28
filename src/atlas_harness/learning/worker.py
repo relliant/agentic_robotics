@@ -103,7 +103,14 @@ class FastTrainingWorker:
                 except BaseException:
                     raise
                 else:
-                    pending += 1
+                    if self.online_updates:
+                        pending += 1
+                    else:
+                        with self._state_lock:
+                            self._metrics = TrainMetrics(
+                                0.0, 0.0, self._snapshot.model_updates, self._snapshot.actor_updates,
+                                len(self.learner.replay), self._snapshot.version,
+                            )
                     self._queue.task_done()
                 if pending >= self.train_every:
                     self._publish(self.learner.train())
