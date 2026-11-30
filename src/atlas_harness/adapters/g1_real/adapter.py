@@ -262,6 +262,8 @@ class G1RealAdapter:
         self._check_cancel()
         self.body.arm(cancel_event=self.cancel)
         self._check_cancel()
+        # Require a sample received after the blocking handoff completed.
+        self.last_lowstate_tick = self.body.latest_state().tick
         self._armed = True
 
     def send_command(self, command):

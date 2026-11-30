@@ -1,0 +1,41 @@
+schema_version: 4
+id: Atlas-G1-Real-PickUpGreenCan-v0
+revision: 1
+instruction: Pick up the green beverage can that starts on the table to the right of the blue bowl, as seen by the robot.
+control_mode: 2
+execution_config: configs/execution/g1_edu_29dof_real.yaml
+capabilities:
+  body_dof: 29
+  tcp_sides: [left, right]
+  hand_modes:
+    left: [open, preshape, close, release]
+    right: [open, preshape, close, release]
+semantics:
+  entities:
+    can: The green beverage can with a pull-tab top.
+    bowl: The blue bowl on the table, initially to the left of the can in the robot's view.
+    table: The tabletop supporting the can at the start.
+  completion_phrase: The robot holds the green can clear of the tabletop.
+  objectives:
+    - Identify the green can using the blue bowl as an initial visual landmark and pick up the can.
+    - Use subsequent observations to judge whether the robot holds the can clear of the tabletop.
+  predicates:
+    can_held:
+      description: The robot holds the green can with one or both hands.
+      entities: [can]
+    can_clear_of_table:
+      description: The green can has lifted clear of the tabletop.
+      entities: [can, table]
+  outcomes:
+    done: {}
+  revision_fields: [entities, completion_phrase]
+execution:
+  initial_stage: OBSERVE_TABLE
+  initial_hand_stages: {left: open, right: open}
+  default_attempt_kind: pickup
+  learning_attempt_kinds: [pickup]
+  completion_outcome: done
+  attempt_outcomes: {pickup: done}
+  profiles:
+    tracking: {adaptation: false}
+    pickup: {adaptation: true}

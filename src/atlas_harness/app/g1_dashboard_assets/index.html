@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="atlas-token" content="__TOKEN__">
+  <title>G1 控制台</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <div><div class="brand">ATLAS / G1</div><h1>机器人控制台</h1><p class="muted">本地监控 · 身体、感知与任务状态</p></div>
+    <div id="connection" class="pill"><span class="dot"></span><span id="connectionText">正在连接</span></div>
+  </header>
+  <section class="hero">
+    <div><div class="eyebrow">身体控制状态</div><div id="phase" class="phase">等待状态</div><p id="phaseDetail" class="hint">打开页面不会启动控制。状态以控制进程回执为准。</p></div>
+    <div>
+      <div class="controls"><button id="start" class="primary">启动身体控制</button><button id="pause" disabled>暂停任务</button><button id="resume" disabled>恢复任务</button></div>
+      <p class="hint">启动时会请求释放机器人当前运动服务。请先确认机器人已有可靠支撑。</p>
+    </div>
+  </section>
+  <div id="notice" class="notice" role="status" aria-live="polite"></div>
+  <div class="grid">
+    <div class="stack">
+      <section class="card">
+        <div class="cardhead"><h2>前视相机</h2><span id="cameraStatus" class="muted">不可用</span></div>
+        <div id="cameraView" class="camera">任务尚未提供相机画面</div>
+        <div class="body"><div class="rows" id="cameraRows"></div></div>
+      </section>
+      <section class="card">
+        <div class="cardhead"><h2>机身与执行器</h2><span class="muted">实际观测与发送记录</span></div>
+        <div class="body"><div id="metrics" class="metrics"></div>
+          <p class="hint">推理耗时仅覆盖 ScaleBFM 推理调用；完整周期包含该周期内控制工作。</p>
+          <details><summary>展开关节目标与测量及各自时间</summary><pre id="joints">暂无数据</pre></details>
+        </div>
+      </section>
+      <section class="card">
+        <div class="cardhead"><h2>双手状态</h2><span class="muted">最后发送及反馈</span></div>
+        <div class="body"><div id="handRows" class="rows"></div><details><summary>展开双手命令与反馈</summary><pre id="hands">暂无数据</pre></details></div>
+      </section>
+    </div>
+    <div class="stack">
+      <section class="card"><div class="cardhead"><h2>模型与任务</h2><span class="muted">公开信息</span></div><div class="body"><div id="modelRows" class="rows"></div></div></section>
+      <section class="card"><div class="cardhead"><h2>动作与命令</h2><span class="muted">提议 → 激活 → 写入</span></div><div class="body"><div id="actionRows" class="rows"></div><details><summary>查看动作、当前目标与插值详情</summary><pre id="actionDetail">暂无数据</pre></details></div></section>
+      <section class="card"><div class="cardhead"><h2>近期事件</h2><span id="dropped" class="muted"></span></div><div class="body events" id="events"><p class="muted">暂无事件</p></div></section>
+    </div>
+  </div>
+</main>
+</body>
+</html>

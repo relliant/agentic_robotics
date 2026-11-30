@@ -247,6 +247,12 @@ class TrackingLoop:
         self._deferred_transition = None
         self.observation = (self.execution.begin_episode(body_only=True) if body_only
                             else self.execution.begin_episode())
+        prepare_takeover = getattr(self.execution, "prepare_body_takeover", None)
+        if not body_only and callable(prepare_takeover):
+            prepare_takeover()
+            self.observation = self.execution.read_state(new_tick=True)
+            if self.observation.fell:
+                raise RuntimeError("G1 fell before body takeover")
         self.tracker.reset(self._state(self.observation))
         self._initial_reference_pending = self.targets is None
         if self.targets is not None:
@@ -264,6 +270,8 @@ class TrackingLoop:
             future = FutureReference(self.torch.as_tensor(positions, dtype=self.torch.float32).unsqueeze(0),
                                      self.torch.as_tensor(rotations, dtype=self.torch.float32).unsqueeze(0), names)
             self.tracker.act(self._state(self.observation), future)
+            if callable(prepare_takeover):
+                prepare_takeover()
             self.observation = self.execution.read_state(new_tick=True)
             if self.observation.fell:
                 raise RuntimeError("G1 fell before body takeover")

@@ -1,0 +1,40 @@
+schema_version: 4
+id: Atlas-G1-Real-PickUpGreenBottle-v0
+revision: 1
+instruction: Pick up the green bottle from the table in front of you.
+control_mode: 2
+execution_config: configs/execution/g1_edu_29dof_real.yaml
+capabilities:
+  body_dof: 29
+  tcp_sides: [left, right]
+  hand_modes:
+    left: [open, preshape, close, release]
+    right: [open, preshape, close, release]
+semantics:
+  entities:
+    bottle: The green bottle to pick up.
+    table: The table in front of the robot supporting the bottle at the start.
+  completion_phrase: The robot holds the green bottle clear of the tabletop.
+  objectives:
+    - Identify the green bottle on the table and pick it up.
+    - Use subsequent observations to judge whether the robot holds the bottle clear of the table.
+  predicates:
+    bottle_held:
+      description: The robot holds the green bottle with one or both hands.
+      entities: [bottle]
+    bottle_clear_of_table:
+      description: The green bottle has lifted clear of the tabletop.
+      entities: [bottle, table]
+  outcomes:
+    done: {}
+  revision_fields: [entities, completion_phrase]
+execution:
+  initial_stage: OBSERVE_TABLE
+  initial_hand_stages: {left: open, right: open}
+  default_attempt_kind: pickup
+  learning_attempt_kinds: [pickup]
+  completion_outcome: done
+  attempt_outcomes: {pickup: done}
+  profiles:
+    tracking: {adaptation: false}
+    pickup: {adaptation: true}
