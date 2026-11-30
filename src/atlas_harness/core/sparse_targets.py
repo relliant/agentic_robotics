@@ -164,6 +164,17 @@ class SparseTargets:
         }
         self._initialized = True
 
+    def hold(self, poses: Mapping[str, Mapping[str, Any]]) -> None:
+        """Replace all curves with the last commanded poses without resetting the clock."""
+        if not self._initialized:
+            raise RuntimeError("Call reset before hold")
+        if not isinstance(poses, Mapping) or set(poses) != set(self._curves):
+            raise ValueError("hold poses must name every controlled target")
+        parsed = {name: self._parse_pose(value) for name, value in poses.items()}
+        self._curves = {name: _Curve(self.elapsed_ticks, 0, pose, pose, np.zeros(3), np.zeros(3))
+                        for name, pose in parsed.items()}
+        self._target_id += 1
+
     def set_targets(self, world_targets: Mapping[str, Mapping[str, Any]], duration_s: float | None = None) -> None:
         if not self._initialized:
             raise RuntimeError("Call reset before set_targets")

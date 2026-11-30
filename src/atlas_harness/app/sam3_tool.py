@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
 import yaml
@@ -128,8 +128,19 @@ class Sam3RgbdTool:
 
 def create_sam3_tool(*, project_root: str | Path,
                      config_path: str | Path = "configs/services/sam3.yaml",
-                     segmenter_factory: Callable[..., Any] | None = None) -> Sam3RgbdTool:
-    """Spawn-picklable factory; use ``partial`` to provide its required root."""
+                     segmenter_factory: Callable[..., Any] | None = None,
+                     command_argv: Sequence[str] | None = None) -> Sam3RgbdTool:
+    """Create a tool; trusted ``command_argv`` is a complete RGB-only stdio connector.
+
+    Pass it directly or via a spawn-picklable partial, never through task config.
+    The connector is responsible for starting or connecting to the service.
+    """
+    if command_argv is not None:
+        if (isinstance(command_argv, (str, bytes)) or not isinstance(command_argv, (list, tuple))
+                or not command_argv or any(not isinstance(arg, str) or not arg or "\0" in arg
+                                           for arg in command_argv)):
+            raise ValueError("SAM3 command_argv must be a nonempty list or tuple of nonempty strings")
+        command_argv = tuple(command_argv)
     root = Path(project_root).resolve()
     config_file = Path(config_path)
     if not config_file.is_absolute():
@@ -139,6 +150,8 @@ def create_sam3_tool(*, project_root: str | Path,
     if not isinstance(config, Mapping):
         raise ValueError("SAM3 configuration must be a mapping")
     ssh_host = config.get("ssh_host")
+    if command_argv is not None and (ssh_host is not None or segmenter_factory is not None):
+        raise ValueError("SAM3 command_argv cannot be combined with SSH or a segmenter factory")
     if ssh_host is not None:
         if (not isinstance(ssh_host, str) or not ssh_host.strip() or config.get("process") is not True
                 or not isinstance(config.get("remote_project_root"), str)
@@ -146,25 +159,29 @@ def create_sam3_tool(*, project_root: str | Path,
             raise ValueError("SSH SAM3 requires process=true, ssh_host and an absolute remote_project_root")
         root = Path(config["remote_project_root"])
     checkpoint = Path(config["checkpoint"])
+    # The connector chooses its own checkpoint; this path is not sent to it.
     if not checkpoint.is_absolute():
         checkpoint = root / checkpoint
     factory = segmenter_factory
     process = config.get("process", False)
     if not isinstance(process, bool):
         raise ValueError("SAM3 process configuration must be boolean")
-    if process and factory is None:
+    if (process or command_argv is not None) and factory is None:
         from functools import partial
         from atlas_harness.adapters.sam3_client import Sam3ProcessSegmenter
-        interpreter = config.get("python")
-        if not isinstance(interpreter, str) or not interpreter:
-            raise ValueError("process SAM3 configuration requires python")
-        python = Path(interpreter)
-        if not python.is_absolute():
-            python = root / python
-        factory = partial(Sam3ProcessSegmenter, python=python, project_root=root, ssh_host=ssh_host)
+        if command_argv is not None:
+            factory = partial(Sam3ProcessSegmenter, project_root=root, command_argv=command_argv)
+        else:
+            interpreter = config.get("python")
+            if not isinstance(interpreter, str) or not interpreter:
+                raise ValueError("process SAM3 configuration requires python")
+            python = Path(interpreter)
+            if not python.is_absolute():
+                python = root / python
+            factory = partial(Sam3ProcessSegmenter, python=python, project_root=root, ssh_host=ssh_host)
     return Sam3RgbdTool(
         checkpoint, device=str(config.get("device", "cuda")),
         confidence=float(config.get("confidence", .5)),
         max_depth_m=float(config.get("max_depth_m", 6.0)),
-        segmenter_factory=factory, remote_checkpoint=ssh_host is not None,
+        segmenter_factory=factory, remote_checkpoint=ssh_host is not None or command_argv is not None,
     )

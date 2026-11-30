@@ -22,24 +22,28 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def body_sample(settings, timeout):
     robot = read_config(settings["body_config"])
-    timing = settings["body_transport"]
     latest_odom = None
+    odom_error = None
     lock = Lock()
 
     def receive_odom(message):
-        nonlocal latest_odom
-        position = np.asarray(message.position, dtype=float)
-        velocity = np.asarray(message.velocity, dtype=float)
-        with lock:
-            latest_odom = None
-            if (position.shape == velocity.shape == (3,) and np.isfinite(position).all()
+        nonlocal latest_odom, odom_error
+        try:
+            position = np.asarray(message.position, dtype=float)
+            velocity = np.asarray(message.velocity, dtype=float)
+            if not (position.shape == velocity.shape == (3,) and np.isfinite(position).all()
                     and np.isfinite(velocity).all()):
-                latest_odom = (time.monotonic(), position.tolist(), velocity.tolist())
+                raise ValueError("invalid odometry position or velocity")
+            sample = (time.monotonic(), position.tolist(), velocity.tolist())
+            error = None
+        except Exception as exc:
+            sample, error = None, f"invalid odometry: {exc}"
+        with lock:
+            latest_odom, odom_error = sample, error
 
     body = G1BodyDDS(robot["joint_names"], robot["stiffness"], robot["damping"],
                      interface=settings["network_interface"], domain_id=settings["dds_domain_id"],
-                     odom_topic=settings["odom"]["topic"], odom_callback=receive_odom,
-                     state_timeout_s=timing["state_timeout_s"], command_timeout_s=timing["command_timeout_s"])
+                     odom_topic=settings["odom"]["topic"], odom_callback=receive_odom)
     try:
         body.start()
         deadline = time.monotonic() + timeout
@@ -50,16 +54,25 @@ def body_sample(settings, timeout):
                 sample = None
             with lock:
                 odom = latest_odom
-            if (sample is not None and odom is not None and time.monotonic() - odom[0] <= settings['odom']['timeout_s']
-                    and abs(sample.timestamp - odom[0]) <= settings['odom']['max_skew_s']):
+            if sample is not None and odom is not None:
                 return {"tick": sample.tick, "joint_names": sample.joint_names,
                         "q_rad": sample.joint_position.tolist(), "dq_rad_s": sample.joint_velocity.tolist(),
                         "imu_quaternion_wxyz": sample.quaternion_wxyz.tolist(),
                         "imu_gyroscope": sample.angular_velocity_body.tolist(),
                         "odom_position": odom[1], "odom_velocity": odom[2],
+                        "lowstate_receipt_s": sample.timestamp, "odom_receipt_s": odom[0],
+                        "lowstate_age_s": time.monotonic() - sample.timestamp,
+                        "odom_age_s": time.monotonic() - odom[0],
                         "lowstate_minus_odom_receipt_s": sample.timestamp - odom[0]}
             time.sleep(.005)
-        raise TimeoutError("no valid lowstate and odometry pair received before timeout")
+        try:
+            body.latest_state()
+            lowstate_detail = "valid sample received"
+        except RuntimeError as exc:
+            lowstate_detail = str(exc)
+        with lock:
+            odom_detail = "valid sample received" if latest_odom is not None else (odom_error or "odometry unavailable: no sample received")
+        raise TimeoutError(f"no valid lowstate and odometry pair: {lowstate_detail}; {odom_detail}")
     finally:
         body.close()
 

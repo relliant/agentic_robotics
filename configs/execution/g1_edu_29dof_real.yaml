@@ -6,14 +6,13 @@ body_config: configs/robots/g1_body.yaml
 tracker_config: configs/control/scalebfm.yaml
 hand_config: configs/robots/revo2.yaml
 online_updates: false
-body_transport:
-  send_hz: 250
-  command_timeout_s: 0.1
-  state_timeout_s: 0.1
-  startup_timeout_s: 5.0
+standing_height_m: 0.76
+policy_inference:
+  backend: tensorrt
+  engine: assets/robots/g1_real/scalebfm_m_fp32.engine
+body_transport: {}
 hand_transport:
-  # Orin data interface only. The on-board relay owns 127.0.0.1:5560.
-  command_bind: tcp://192.168.123.164:5560
+  command_bind: tcp://0.0.0.0:5560
   feedback_endpoint: tcp://192.168.123.164:5561
   lease_ms: 200
 camera:
@@ -21,12 +20,14 @@ camera:
   rgb_key: ego_view
   depth_key: ego_depth
   intrinsics: null # 3x3 fallback; camera may supply intrinsics
-  # Parent-link to ROS optical transform: {parent_link, position_m, quaternion_wxyz}.
-  extrinsics: null # calibrated optical transform must be supplied at the site
+  # Physical mount matches the box_transport front_cam (torso to ROS color optical frame).
+  extrinsics:
+    parent_link: torso_link
+    position_m: [0.0576235, 0.01753, 0.42987]
+    quaternion_wxyz: [0.2557071857487173, -0.6592524821011074, 0.6592524821011074, -0.2557071857487173]
 odom:
   topic: rt/odommodestate
-  timeout_s: 0.2
-  max_skew_s: 0.05
-  velocity_frame: null # choose body or world after verifying the source
-  # Confirm the odometry origin is the pelvis in IMU-aligned Z-up world, with floor z=0.
-  frames_aligned: false
+  # Position is the pelvis in the IMU world frame, with Z up and floor at z=0.
+  velocity_frame: odom_yaw
+  vertical_velocity: odom_world_z
+  frames_aligned: true

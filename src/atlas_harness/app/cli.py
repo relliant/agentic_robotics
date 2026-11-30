@@ -5,6 +5,7 @@ import argparse
 import importlib.metadata
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -224,9 +225,16 @@ def _compile_demo(a: argparse.Namespace):
 
     package = _task_package(a)
     config = load_vlm_config(a.vlm_config)
+    if a.model_worker_command is not None:
+        from atlas_harness.app.remote_model import create_remote_model_client
+        client_factory = create_remote_model_client
+        client_options = {"command": shlex.split(a.model_worker_command)}
+    else:
+        client_factory = create_model_client
+        client_options = {"config": config}
     result = compile_demonstration(
         package.manifest, package.source_references, definition=package.definition,
-        client_factory=create_model_client, client_options={"config": config},
+        client_factory=client_factory, client_options=client_options,
         media_scopes=tuple(config.get("media_scope", ())), project_root=PROJECT_ROOT,
         model_trace_output=a.model_trace_output, robot_config=a.robot_config,
         control_mode=a.control_mode,
@@ -250,6 +258,9 @@ def _experiment(a: argparse.Namespace) -> None:
 
     if a.episodes < 1:
         raise ValueError("episodes must be positive")
+    package = _task_package(a)
+    if package.simulator_backend == "g1_edu_real" and package.definition.control_mode == 2:
+        raise ValueError("real mode 2 moved to 'atlas control start' followed by 'atlas task start'")
     compiled, config, package = _compile_demo(a)
     if package.simulator_backend == "g1_edu_real":
         from atlas_harness.app.runtime import run_g1_real_experiment
@@ -266,13 +277,21 @@ def _experiment(a: argparse.Namespace) -> None:
         def panel_factory():
             from atlas_harness.adapters.isaac_arena.model_panel import ModelOperationPanel
             return ModelOperationPanel()
+    if a.model_worker_command is not None:
+        from atlas_harness.app.remote_model import create_remote_model_client
+        client_factory = create_remote_model_client
+        client_options = {"command": shlex.split(a.model_worker_command)}
+    else:
+        client_factory = create_model_client
+        client_options = {"config": config}
     summary = run_experiment(
-        compiled, client_factory=create_model_client, client_options={"config": config},
+        compiled, client_factory=client_factory, client_options=client_options,
         media_scopes=tuple(config.get("media_scope", ())), project_root=PROJECT_ROOT,
         reference_config=package.reference_config,
         reference_sources=None if package.definition.control_mode in {1, 2} else package.source_references,
         task_config=a.task_config, robot_profile_config=a.robot_config, task_package=package,
         demo_manifest=package.manifest, sam3_config=a.sam3_config,
+        sam3_worker_command=None if a.sam3_worker_command is None else shlex.split(a.sam3_worker_command),
         model_trace_output=a.model_trace_output,
         episodes=a.episodes, debug=not a.no_debug, debug_only=a.debug_only,
         seed=a.seed,
@@ -285,6 +304,43 @@ def _experiment(a: argparse.Namespace) -> None:
         "independent_physics_evaluation": "separate simulator-side evaluation",
     }
     print(json.dumps(output, ensure_ascii=False, indent=2))
+
+
+def _dashboard(a: argparse.Namespace) -> None:
+    from atlas_harness.app.g1_dashboard import run_dashboard
+    run_dashboard(port=a.port, project_root=PROJECT_ROOT)
+
+
+def _control_start(a: argparse.Namespace) -> None:
+    from atlas_harness.app.g1_control import run_control_owner
+    run_control_owner(a)
+
+
+def _control_shutdown(a: argparse.Namespace) -> None:
+    from atlas_harness.app.g1_control_channel import shutdown_owner
+    shutdown_owner()
+
+
+def _task_start(a: argparse.Namespace) -> None:
+    from atlas_harness.app.g1_control_channel import run_task
+    package = _task_package(a)
+    if package.simulator_backend != 'g1_edu_real' or package.definition.control_mode != 2:
+        raise ValueError('task start requires a real G1 mode 2 task package')
+    names = ('vlm_config', 'model_worker_command', 'sam3_config', 'sam3_worker_command', 'model_trace_output')
+    options = {
+        name: (None if getattr(a, name) is None else
+               str(getattr(a, name).resolve()) if isinstance(getattr(a, name), Path) else getattr(a, name))
+        for name in names
+    }
+    def path(value):
+        return None if value is None else str(Path(value).resolve())
+    selectors = {'task_config': path(a.task_config), 'manifest': path(a.manifest),
+                 'robot_config': path(a.robot_config), 'execution_config': path(a.execution_config),
+                 'reference_config': path(a.reference_config), 'control_mode': a.control_mode,
+                 'reference': [entry.partition('=')[0] + '=' + path(entry.partition('=')[2])
+                               for entry in (a.reference or ())]}
+    result = run_task(package.definition.task_id, package.definition.definition_digest, options, selectors)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
 def _task_arguments(parser: argparse.ArgumentParser) -> None:
@@ -304,6 +360,7 @@ def _task_arguments(parser: argparse.ArgumentParser) -> None:
 def _compile_arguments(parser: argparse.ArgumentParser) -> None:
     _task_arguments(parser)
     parser.add_argument("--vlm-config", type=Path, default=PROJECT_ROOT / "configs/services/vlm.yaml")
+    parser.add_argument("--model-worker-command", help="trusted relay command as a shell-quoted argument vector (no shell)")
     parser.add_argument("--model-trace-output", type=Path,
                         help="explicit directory for public model events and completeness status; no hidden reasoning")
 
@@ -412,6 +469,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     status = sub.add_parser("status", help="report configured local resource presence without loading models")
     status.set_defaults(func=_status)
+    dashboard = sub.add_parser('dashboard', help='open the local G1 monitoring web service')
+    dashboard.add_argument('--port', type=int, default=8765, help='loopback HTTP port (default: 8765)')
+    dashboard.set_defaults(func=_dashboard)
     demo = sub.add_parser("demo", help="inspect a local demonstration or compile it with the configured model").add_subparsers(dest="demo_command", required=True)
     di = demo.add_parser("inspect", help="validate provenance and actual video PTS")
     di.add_argument("manifest", type=Path); di.set_defaults(func=_demo_inspect)
@@ -422,9 +482,21 @@ def build_parser() -> argparse.ArgumentParser:
     _task_arguments(ti); ti.set_defaults(func=_task_inspect)
     tc = task.add_parser("compile", help="model-compile the package's demo or reference-only sources")
     _compile_arguments(tc); tc.set_defaults(func=_demo_compile)
+    ts = task.add_parser("start", help="submit one task to the local G1 control owner")
+    _compile_arguments(ts)
+    ts.add_argument("--sam3-config", type=Path, default=PROJECT_ROOT / "configs/services/sam3.yaml")
+    ts.add_argument("--sam3-worker-command", help="trusted RGB-only relay command as a shell-quoted argument vector (no shell)")
+    ts.set_defaults(func=_task_start)
+    control = sub.add_parser("control", help="manage the local G1 control owner").add_subparsers(dest="control_command", required=True)
+    cs = control.add_parser("start", help="start the foreground G1 control owner")
+    cs.add_argument('--execution-config', type=Path,
+                    default=PROJECT_ROOT / 'configs/execution/g1_edu_29dof_real.yaml')
+    cs.set_defaults(func=_control_start)
+    control.add_parser("shutdown", help="request control owner shutdown").set_defaults(func=_control_shutdown)
     experiment = sub.add_parser("run", help="compile and run the selected task with the configured model")
     _compile_arguments(experiment)
     experiment.add_argument("--sam3-config", type=Path, default=PROJECT_ROOT / "configs/services/sam3.yaml")
+    experiment.add_argument("--sam3-worker-command", help="trusted RGB-only relay command as a shell-quoted argument vector (no shell)")
     experiment.add_argument("--episodes", type=int, default=10)
     experiment.add_argument("--seed", type=int, default=17)
     debug_mode = experiment.add_mutually_exclusive_group()

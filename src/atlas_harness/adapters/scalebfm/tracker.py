@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import time
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -87,6 +88,7 @@ class ScaleBFMTracker:
         project_root: str | Path,
         device: str | torch.device = "cpu",
         dtype: torch.dtype = torch.float32,
+        policy_inference: Mapping[str, Any] | None = None,
     ) -> None:
         self.project_root = Path(project_root).resolve()
         self.device = torch.device(device)
@@ -153,6 +155,17 @@ class ScaleBFMTracker:
 
         self.actor.requires_grad_(False).eval()
         self.task_embedder.requires_grad_(False).eval()
+        self.policy_backend = None
+        if policy_inference is not None:
+            if (not isinstance(policy_inference, Mapping) or set(policy_inference) != {"backend", "engine"}
+                    or policy_inference["backend"] != "tensorrt"
+                    or not isinstance(policy_inference["engine"], str) or not policy_inference["engine"].strip()):
+                raise ValueError("policy_inference requires backend=tensorrt and a nonempty engine path")
+            if self.device.type != "cpu" or self.dtype != torch.float32:
+                raise ValueError("TensorRT actor requires CPU float32 tracker features")
+            from .tensorrt_backend import TensorRTActor
+            self.policy_backend = TensorRTActor(self.project_root, policy_inference["engine"],
+                                                _resolve(self.project_root, checkpoint))
         self.default_joint_pos = torch.tensor(
             _name_vector(robot, "default_joint_pos", self.joint_names), device=self.device, dtype=self.dtype
         )
@@ -192,6 +205,8 @@ class ScaleBFMTracker:
         if self.mode_mappings.shape != (8, 253):
             raise ValueError(f"Expected explicit mode mappings [8,253], got {tuple(self.mode_mappings.shape)}")
         self._history: dict[str, Tensor] | None = None
+        self.last_actor_inference_ms = None
+        self.last_actor_inference_monotonic_s = None
 
     @classmethod
     def from_files(
@@ -220,6 +235,10 @@ class ScaleBFMTracker:
         dtype: torch.dtype = torch.float32,
     ) -> "ScaleBFMTracker":
         return cls(control, robot, project_root=project_root, device=device, dtype=dtype)
+
+    def close(self) -> None:
+        if self.policy_backend is not None:
+            self.policy_backend.close()
 
     @property
     def mode(self) -> int:
@@ -369,7 +388,15 @@ class ScaleBFMTracker:
         mapping = self.mode_mappings[self.mode].view(1, 1, -1)
         mode_vector = self.mode_vectors[self.mode].view(1, 1, -1).expand(batch, 6, -1)
         task_input = torch.cat((task_obs * mapping, mode_vector), -1)
-        raw_action = self.actor(prop_obs, self._history["raw_action"], self.task_embedder(task_input))
+        inference_start = time.monotonic()
+        raw_action = (self.actor(prop_obs, self._history["raw_action"], self.task_embedder(task_input))
+                      if self.policy_backend is None else
+                      self.policy_backend(prop_obs, self._history["raw_action"], task_input))
+        inference_end = time.monotonic()
+        # GPU Torch calls are asynchronous; do not introduce synchronization on the control path.
+        self.last_actor_inference_ms = ((inference_end - inference_start) * 1000
+                                        if self.device.type == "cpu" else None)
+        self.last_actor_inference_monotonic_s = inference_end if self.last_actor_inference_ms is not None else None
         q_target = self._checkpoint_default_joint_pos + self._checkpoint_action_scale * raw_action
         # Actor recurrence stays in checkpoint order; only the public outputs return to control order.
         self._history["raw_action"] = torch.cat(

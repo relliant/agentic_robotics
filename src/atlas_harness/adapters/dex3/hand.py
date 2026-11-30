@@ -44,6 +44,12 @@ class Dex3Hand:
         self._duration = 0.0
         self._stage = HandStage.OPEN
 
+    def hold(self) -> None:
+        """Stop interpolation at the last generated command."""
+        self._start = self._value.copy()
+        self._target = self._value.copy()
+        self._elapsed = self._duration = 0.0
+
     def set_stage(self, stage: HandStage | str) -> None:
         stage = HandStage(stage)
         target = self._open if self._mode_targets[stage.value] == "open" else self._close

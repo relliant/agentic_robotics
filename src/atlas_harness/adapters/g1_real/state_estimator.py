@@ -1,9 +1,8 @@
 """Combine received G1 samples with the composed tracker's stateless FK.
 
-Odometry position is assumed to describe the pelvis origin in the same world
-frame as the pelvis IMU quaternion, with Z-up and floor at world z=0. These
-assumptions require site verification. Timestamps are local monotonic receipt
-times, not synchronized sensor times.
+Odometry position must describe the pelvis origin in the LowState IMU world,
+with Z-up and floor at world z=0. These assumptions require site verification.
+Timestamps are local monotonic receipt times, not synchronized sensor times.
 """
 from __future__ import annotations
 
@@ -25,23 +24,31 @@ def _finite_vector(value, shape, name):
 
 class G1OdomEstimator:
     def __init__(self, reference_fk, joint_names, body_names, *, velocity_frame: str,
-                 frames_aligned: bool, odom_timeout_s: float, state_timeout_s: float,
-                 max_skew_s: float, clock=monotonic, derivative_step_s: float = 0.002):
+                 frames_aligned: bool, clock=monotonic, derivative_step_s: float = 0.002,
+                 vertical_velocity=None, odom_to_imu_yaw_rad=None):
         self.reference_fk = reference_fk
         self.joint_names, self.body_names = tuple(joint_names), tuple(body_names)
         if len(self.joint_names) != 29 or set(self.joint_names) != set(MOTOR_NAMES):
             raise ValueError("expected 29 distinct named G1 joints")
         if len(self.body_names) != 14 or len(set(self.body_names)) != 14 or "pelvis" not in self.body_names:
             raise ValueError("expected 14 distinct selected bodies including pelvis")
-        if velocity_frame not in ("body", "world") or frames_aligned is not True:
+        if velocity_frame not in ("body", "world", "odom_yaw") or frames_aligned is not True:
             raise ValueError("confirm pelvis/world alignment and specify odometry velocity frame")
-        if any(not np.isfinite(v) or v <= 0 for v in (odom_timeout_s, state_timeout_s, max_skew_s, derivative_step_s)):
-            raise ValueError("timeouts, skew and derivative step must be finite and positive")
-        self.velocity_frame, self.odom_timeout_s = velocity_frame, odom_timeout_s
-        self.state_timeout_s, self.max_skew_s = state_timeout_s, max_skew_s
+        if velocity_frame == "odom_yaw":
+            if vertical_velocity not in ("odom_world_z", "odom_body_xyz"):
+                raise ValueError("specify verified odometry vertical velocity convention")
+            if odom_to_imu_yaw_rad is not None and (isinstance(odom_to_imu_yaw_rad, bool)
+                    or not isinstance(odom_to_imu_yaw_rad, (int, float)) or not np.isfinite(odom_to_imu_yaw_rad)):
+                raise ValueError("odom-to-IMU world yaw must be finite")
+        self.velocity_frame = velocity_frame
+        self.vertical_velocity = vertical_velocity
+        self.odom_to_imu_yaw_rad = odom_to_imu_yaw_rad
+        if not np.isfinite(derivative_step_s) or derivative_step_s <= 0:
+            raise ValueError("derivative step must be finite and positive")
         self.derivative_step_s, self._clock = derivative_step_s, clock
         self._lock = RLock()
         self._odom = None
+        self._odom_error = None
 
     def update_odom(self, msg):
         """DDS callback; malformed data invalidates the previous sample."""
@@ -49,36 +56,48 @@ class G1OdomEstimator:
             try:
                 position = _finite_vector(msg.position, (3,), "odometry position")
                 velocity = _finite_vector(msg.velocity, (3,), "odometry velocity")
-                self._odom = (self._clock(), position, velocity)
-            except Exception:
+                quat = None
+                if self.velocity_frame == "odom_yaw":
+                    quat = _finite_vector(msg.imu_state.quaternion, (4,), "odometry quaternion")
+                    norm = np.linalg.norm(quat)
+                    if not np.isfinite(norm) or norm < 1e-8:
+                        raise ValueError("invalid odometry quaternion norm")
+                    quat /= norm
+                self._odom = (self._clock(), position, velocity, quat)
+                self._odom_error = None
+            except Exception as exc:
                 self._odom = None
+                self._odom_error = f"invalid odometry: {exc}"
 
     def reset(self):
         """Discard odometry retained from a previous subscription or episode."""
         with self._lock:
             self._odom = None
+            self._odom_error = None
+
+    def diagnostic(self):
+        with self._lock:
+            timestamp = self._odom[0] if self._odom is not None else None
+            return {"timestamp_s": timestamp, "age_s": self._clock() - timestamp if timestamp is not None else None,
+                    "error": self._odom_error}
 
     def healthy(self):
         with self._lock:
-            return self._odom is not None and 0 <= self._clock() - self._odom[0] <= self.odom_timeout_s
+            return self._odom is not None
 
     def estimate(self, low_state):
-        """Return current state; reject stale or poorly paired receipt times.
+        """Return state from the latest valid LowState and odometry samples.
 
         Link twists use a centered directional derivative of FK from measured
         joint velocities and root twist. They are kinematic estimates, not IMU
         measurements at each link. No previous frame or checkpoint is needed.
         """
-        now = self._clock()
         with self._lock:
             if self._odom is None:
-                raise RuntimeError("odometry unavailable")
-            ts, position, velocity = self._odom
+                raise RuntimeError(self._odom_error or "odometry unavailable: no sample received")
+            ts, position, velocity, odom_quat = self._odom
             position, velocity = position.copy(), velocity.copy()
-        if not 0 <= now - ts <= self.odom_timeout_s or not 0 <= now - low_state.timestamp <= self.state_timeout_s:
-            raise RuntimeError("state or odometry stale")
-        if abs(low_state.timestamp - ts) > self.max_skew_s:
-            raise RuntimeError("lowstate/odometry receipt skew exceeds limit")
+            odom_quat = None if odom_quat is None else odom_quat.copy()
         if len(low_state.joint_names) != 29 or set(low_state.joint_names) != set(self.joint_names):
             raise ValueError("lowstate joint names mismatch")
         index = [low_state.joint_names.index(n) for n in self.joint_names]
@@ -90,7 +109,20 @@ class G1OdomEstimator:
             raise ValueError("zero IMU quaternion")
         quat /= norm
         omega = _finite_vector(low_state.angular_velocity_body, (3,), "IMU angular velocity")
-        linear = _rotate(quat, velocity) if self.velocity_frame == "body" else velocity
+        if self.velocity_frame == "odom_yaw":
+            # Horizontal body velocity uses odometry heading, not LowState heading.
+            w, x, y, z = odom_quat
+            yaw = np.arctan2(2 * (w*z + x*y), 1 - 2 * (y*y + z*z))
+            c, s = np.cos(yaw), np.sin(yaw)
+            vx, vy = velocity[:2]
+            vertical = velocity[2] if self.vertical_velocity == "odom_world_z" else _rotate(odom_quat, velocity)[2]
+            linear = np.array([c*vx - s*vy, s*vx + c*vy, vertical])
+            angle = self.odom_to_imu_yaw_rad if self.odom_to_imu_yaw_rad is not None else 0.
+            alignment = np.array([np.cos(angle / 2), 0., 0., np.sin(angle / 2)])
+            position = _rotate(alignment, position)
+            linear = _rotate(alignment, linear)
+        else:
+            linear = _rotate(quat, velocity) if self.velocity_frame == "body" else velocity
         h = self.derivative_step_s
         speed = np.linalg.norm(omega)
         def rotation(dt):

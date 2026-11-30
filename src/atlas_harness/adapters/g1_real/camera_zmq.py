@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import threading
+import time
 from collections import deque
 from dataclasses import dataclass
 
@@ -22,6 +23,8 @@ class CameraSample:
     depth: np.ndarray
     intrinsic: np.ndarray
     metadata: dict
+    receipt_sequence: int = 0
+    received_monotonic_s: float | None = None
 
 
 def decode_camera_packet(payload, *, rgb_key="ego_view", depth_key="ego_depth", intrinsics=None):
@@ -77,6 +80,11 @@ class ZmqCameraClient:
         self._next_frame_id = 0
         self.last_error = None
         self.fatal_error = None
+        self._receipt_sequence = 0
+        self._received_count = 0
+        self._paired_count = 0
+        self._latest_received = None
+        self._latest_paired = None
 
     def start(self):
         if self._thread is not None:
@@ -104,8 +112,17 @@ class ZmqCameraClient:
                 if not socket.poll(50):
                     continue
                 try:
-                    sample = decode_camera_packet(socket.recv(), rgb_key=self.rgb_key,
-                                                  depth_key=self.depth_key, intrinsics=self.intrinsics)
+                    # Serialize dequeue and watermark creation so an already-dequeued
+                    # packet cannot appear fresh while its decode is in progress.
+                    with self._lock:
+                        payload = socket.recv(flags=zmq.DONTWAIT)
+                        self._receipt_sequence += 1
+                        receipt_sequence = self._receipt_sequence
+                        received_at = time.monotonic()
+                    decoded = decode_camera_packet(payload, rgb_key=self.rgb_key,
+                                                   depth_key=self.depth_key, intrinsics=self.intrinsics)
+                    sample = CameraSample(decoded.rgb, decoded.depth, decoded.intrinsic,
+                                          decoded.metadata, receipt_sequence, received_at)
                     with self._lock:
                         stream = (sample.metadata["host_boot_id"], sample.metadata["stream_id"])
                         if stream != self._stream:
@@ -117,6 +134,8 @@ class ZmqCameraClient:
                             continue
                         self._last_source_frame = number
                         self._pending.append(sample)
+                        self._latest_received = sample
+                        self._received_count += 1
                         self.last_error = None
                 except ImportError:
                     raise
@@ -133,7 +152,35 @@ class ZmqCameraClient:
             if context is not None:
                 context.term()
 
-    def latest_capture(self, *, episode_id, spec_version):
+    @staticmethod
+    def _sample_info(sample):
+        return None if sample is None else {
+            "receipt_sequence": sample.receipt_sequence,
+            "received_monotonic_s": sample.received_monotonic_s,
+            "source": dict(sample.metadata),
+        }
+
+    def receipt_watermark(self):
+        with self._lock:
+            return self._receipt_sequence, time.monotonic()
+
+    def telemetry_snapshot(self):
+        with self._lock:
+            return {"received_count": self._received_count, "paired_count": self._paired_count,
+                    "received": self._sample_info(self._latest_received),
+                    "paired": self._latest_paired.copy() if self._latest_paired else None,
+                    "pending_count": len(self._pending), "error": self.last_error,
+                    "fatal_error": self.fatal_error}
+
+    def preview_snapshot(self):
+        with self._lock:
+            sample = self._latest_received
+            if sample is None:
+                return None
+            info = self._sample_info(sample)
+        return sample.rgb.copy(), info
+
+    def latest_capture(self, *, episode_id, spec_version, after_receipt_watermark=None):
         # The callbacks must be nonblocking. A newer image can precede the
         # newest available state, so retain earlier images until one matches.
         with self._lock:
@@ -144,6 +191,10 @@ class ZmqCameraClient:
             timestamp = self.clock_mapper(sample.metadata)
             if timestamp is None or not math.isfinite(timestamp):
                 continue
+            if after_receipt_watermark is not None:
+                sequence, barrier_time = after_receipt_watermark
+                if sample.receipt_sequence <= sequence or timestamp <= barrier_time:
+                    continue
             state = self.state_at(timestamp)
             if state is None:
                 continue
@@ -158,6 +209,9 @@ class ZmqCameraClient:
                                   camera_position=np.asarray(position, dtype=float),
                                   camera_quaternion_wxyz=np.asarray(quaternion, dtype=float))
                 self._next_frame_id += 1
+                self._paired_count += 1
+                self._latest_paired = {**self._sample_info(sample), "frame_id": frame.frame_id,
+                                       "timestamp_monotonic_s": float(timestamp)}
                 while self._pending:
                     old = self._pending.popleft()
                     if old is sample:

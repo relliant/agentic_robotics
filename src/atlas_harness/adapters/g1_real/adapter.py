@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 from collections import deque
+from copy import deepcopy
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 import time
+import threading
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -30,6 +32,12 @@ class G1RealAdapter:
         self._closed = False
         self._history = deque(maxlen=128)
         self.last_hand_feedback = None
+        self._task_lock = threading.Lock()
+        self._task_resources = None
+        self.camera = self.hand = None
+        self.last_lowstate_tick = None
+        self.body_send_count = 0
+        self._hand_commanded = False
 
     def configure_tracker(self, tracker, control, robot):
         if self._resources is not None or self._closed:
@@ -39,18 +47,10 @@ class G1RealAdapter:
         self.estimator = G1OdomEstimator(
             tracker.reference_fk, tracker.joint_names, tracker.body_names,
             velocity_frame=odom["velocity_frame"], frames_aligned=odom["frames_aligned"],
-            odom_timeout_s=odom["timeout_s"], state_timeout_s=self.transport["state_timeout_s"],
-            max_skew_s=odom["max_skew_s"],
+            vertical_velocity=odom.get("vertical_velocity"),
+            odom_to_imu_yaw_rad=odom.get("odom_to_imu_yaw_rad"),
         )
-        extrinsics = self.settings["camera"]["extrinsics"]
-        if not extrinsics or extrinsics.get("parent_link") not in tracker.body_names:
-            raise ValueError("camera extrinsics must name a tracked parent link")
-        self._parent = extrinsics["parent_link"]
-        self._offset = np.asarray(extrinsics["position_m"], dtype=float)
-        self._rotation = np.asarray(extrinsics["quaternion_wxyz"], dtype=float)
-        if (self._offset.shape != (3,) or not np.isfinite(self._offset).all()
-                or self._rotation.shape != (4,) or not np.isclose(np.linalg.norm(self._rotation), 1.0)):
-            raise ValueError("camera extrinsics require a finite translation and unit optical quaternion")
+        self._tracker_body_names = tuple(tracker.body_names)
         xml = ET.parse(self.root / control["robot_xml"]).getroot()
         compiler = xml.find("compiler")
         if compiler is None or compiler.get("angle") != "radian":
@@ -82,14 +82,14 @@ class G1RealAdapter:
     def _state_at(self, timestamp):
         """Interpolate bracketed measured poses on the local receipt/dequeue clock."""
         after = None
-        for before in reversed(self._history):
+        for before in reversed(tuple(self._history)):
             if before.sim_time_s == timestamp:
                 return before
             if before.sim_time_s < timestamp:
                 if after is None:
                     return None
                 dt = after.sim_time_s - before.sim_time_s
-                if dt > self.transport["state_timeout_s"]:
+                if dt <= 0:
                     return None
                 fraction = (timestamp - before.sim_time_s) / dt
 
@@ -111,7 +111,7 @@ class G1RealAdapter:
             after = before
         return None
 
-    def begin_episode(self):
+    def begin_episode(self, *, body_only=False):
         if self._closed or self._resources is not None or not self._configured:
             raise RuntimeError("G1 episode requires an idle, configured backend")
         self._history.clear()
@@ -125,63 +125,144 @@ class G1RealAdapter:
                 self._robot["joint_names"], self._robot["stiffness"], self._robot["damping"],
                 interface=self.settings["network_interface"], domain_id=self.settings["dds_domain_id"],
                 odom_topic=self.settings["odom"]["topic"], odom_callback=self.estimator.update_odom,
-                send_hz=self.transport["send_hz"], command_timeout_s=self.transport["command_timeout_s"],
-                state_timeout_s=self.transport["state_timeout_s"], health_check=self.estimator.healthy,
+                health_check=self.estimator.healthy,
             )
             self._resources.callback(self.body.close)
             self.body.start()
-            deadline = time.monotonic() + self.transport["startup_timeout_s"]
             while True:
                 self._check_cancel()
-                try:
-                    low_state = self.body.latest_state()
-                    if self.estimator.healthy():
-                        state = self.estimator.estimate(low_state)
-                        break
-                except RuntimeError as exc:
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError("no paired lowstate and odometry during G1 initialization") from exc
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("no current G1 odometry during initialization")
-                time.sleep(.005)
+                low_state = self.body.wait_for_state(cancel_event=self.cancel)
+                if self.estimator.healthy():
+                    state = self.estimator.estimate(low_state)
+                    break
+                odom_error = self.estimator.diagnostic()["error"]
+                if odom_error is not None:
+                    raise RuntimeError(odom_error)
+                if self.cancel is not None:
+                    self.cancel.wait(.005)
+                else:
+                    time.sleep(.005)
             if state.fell:
                 raise RuntimeError("G1 pelvis at or below fall height at episode start")
+            self.last_lowstate_tick = low_state.tick
+            self.body_send_count = 0
             self._history.append(state)
-            camera = self.settings["camera"]
-            self.camera = ZmqCameraClient(
-                camera["endpoint"], rgb_key=camera["rgb_key"], depth_key=camera["depth_key"],
-                intrinsics=camera["intrinsics"], clock_mapper=self._camera_time,
-                state_at=self._state_at, optical_pose=self._camera_pose,
-            )
-            self._resources.callback(self.camera.close)
-            self.camera.start()
-            self.hand = Revo2ZmqHand(**self.settings["hand_transport"])
-            self.hand.start()
-            self._resources.callback(self.hand.close)
-            # Stop the faster body sender before closing the hand and camera.
             self._resources.callback(self.body.disarm)
+            if not body_only:
+                self.attach_task_transports()
             return state
         except BaseException:
             self.end_episode()
             raise
 
+    def attach_task_transports(self, *, cancel_event=None):
+        """Prepare task I/O outside the control thread, then publish it atomically."""
+        with self._task_lock:
+            if self._resources is None or self._task_resources is not None or getattr(self, '_attaching', False):
+                raise RuntimeError("G1 task transports require an active unattached episode")
+            self._attaching = True
+            episode_resources = self._resources
+        resources = ExitStack()
+        try:
+            camera_config = self.settings["camera"]
+            extrinsics = camera_config["extrinsics"]
+            if not extrinsics or extrinsics.get("parent_link") not in self._tracker_body_names:
+                raise ValueError("camera extrinsics must name a tracked parent link")
+            self._parent = extrinsics["parent_link"]
+            self._offset = np.asarray(extrinsics["position_m"], dtype=float)
+            self._rotation = np.asarray(extrinsics["quaternion_wxyz"], dtype=float)
+            if (self._offset.shape != (3,) or not np.isfinite(self._offset).all()
+                    or self._rotation.shape != (4,) or not np.isfinite(self._rotation).all()
+                    or not np.isclose(np.linalg.norm(self._rotation), 1.0)):
+                raise ValueError("camera extrinsics require a finite translation and unit optical quaternion")
+            camera = ZmqCameraClient(
+                camera_config["endpoint"], rgb_key=camera_config["rgb_key"], depth_key=camera_config["depth_key"],
+                intrinsics=camera_config["intrinsics"], clock_mapper=self._camera_time,
+                state_at=self._state_at, optical_pose=self._camera_pose,
+            )
+            resources.callback(camera.close)
+            camera.start()
+            hand = Revo2ZmqHand(**self.settings["hand_transport"])
+            resources.callback(lambda: hand.close(send_stop=self._hand_commanded))
+            hand.start()
+            self._check_cancel()
+            if cancel_event is not None and cancel_event.is_set():
+                raise InterruptedError("G1 task preparation cancelled")
+            with self._task_lock:
+                if self._resources is not episode_resources or self._closed:
+                    raise RuntimeError("G1 episode ended while preparing task transports")
+                self._hand_commanded = False
+                self.camera, self.hand = camera, hand
+                self._task_resources = resources.pop_all()
+        finally:
+            resources.close()
+            with self._task_lock:
+                self._attaching = False
+
+    def detach_task_transports(self):
+        """Discard prepared task resources without interrupting the body hold."""
+        with self._task_lock:
+            if getattr(self, '_attaching', False):
+                raise RuntimeError("G1 task transports are being prepared or discarded")
+            resources, self._task_resources = self._task_resources, None
+            self.camera = self.hand = None
+            self._attaching = True
+        try:
+            if resources is not None:
+                resources.close()
+        finally:
+            with self._task_lock:
+                self._hand_commanded = False
+                self._attaching = False
+
     def _check_cancel(self):
         if self.cancel is not None and self.cancel.is_set():
             raise InterruptedError("G1 episode cancelled")
 
-    def read_state(self):
+    @property
+    def body_write_ms(self):
+        """Elapsed time of the last successful synchronous DDS Write, when available."""
+        return getattr(getattr(self, 'body', None), 'last_write_ms', None)
+
+    def has_new_lowstate(self):
+        """Report a new valid sample without waiting or advancing the consumer."""
         if self._resources is None:
             raise RuntimeError("G1 episode is inactive")
         if self.body.fault:
             raise RuntimeError(f"G1 body transport fault: {self.body.fault}")
-        low_state = self.body.latest_state()
+        sample = self.body.latest_state()
+        if not self.estimator.healthy():
+            raise RuntimeError(self.estimator.diagnostic()["error"] or "odometry unavailable: no sample received")
+        return (self.last_lowstate_tick is None or
+                0 < ((sample.tick - self.last_lowstate_tick) & 0xffffffff) < 0x80000000)
+
+    def read_state(self, *, new_tick=False):
+        if self._resources is None:
+            raise RuntimeError("G1 episode is inactive")
+        if self.body.fault:
+            raise RuntimeError(f"G1 body transport fault: {self.body.fault}")
+        low_state = (self.body.wait_for_state(after_tick=self.last_lowstate_tick, cancel_event=self.cancel)
+                     if new_tick else self.body.latest_state())
+        if new_tick:
+            self.last_lowstate_tick = low_state.tick
         state = self.estimator.estimate(low_state)
         if not self._history or state.sim_time_s > self._history[-1].sim_time_s:
             self._history.append(state)
-        feedback = self.hand.latest_feedback()
-        if feedback is not None:
-            self.last_hand_feedback = feedback
+        with self._task_lock:
+            if self.hand is not None:
+                feedback = self.hand.latest_feedback()
+                if feedback is not None:
+                    self.last_hand_feedback = feedback
         return state
+
+    def prepare_body_takeover(self):
+        """Acquire low-level control before deriving commands from a fresh state."""
+        if self._resources is None or self._armed:
+            raise RuntimeError("G1 takeover requires an active unarmed episode")
+        self._check_cancel()
+        self.body.arm(cancel_event=self.cancel)
+        self._check_cancel()
+        self._armed = True
 
     def send_command(self, command):
         if self._resources is None:
@@ -189,30 +270,90 @@ class G1RealAdapter:
         try:
             self._check_cancel()
             if not self._armed:
-                self.body.arm()
-                self._armed = True
-            if not self.hand.send_command(command.hand_normalized, control_frame_index=self._frame):
-                raise RuntimeError("could not publish the current Revo2 command")
-            sent_at = self.body.set_command(command.body_targets)
+                raise RuntimeError("G1 body takeover must be prepared before computing a command")
+            with self._task_lock:
+                if self.hand is None:
+                    raise RuntimeError("G1 task hand transport is not attached")
+                self._check_cancel()
+                # A failed send may still have reached the transport; stop on close.
+                self._hand_commanded = True
+                if not self.hand.send_command(command.hand_normalized, control_frame_index=self._frame):
+                    raise RuntimeError("could not publish the current Revo2 command")
+            sent_at = self.body.set_command(command.body_targets, cancel_event=self.cancel)
+            self.body_send_count += 1
             self._frame += 1
             return sent_at
         except BaseException:
             self.end_episode()
             raise
 
-    def latest_capture(self, *, episode_id, spec_version):
+    def send_body_command(self, targets):
         if self._resources is None:
             raise RuntimeError("G1 episode is inactive")
-        return self.camera.latest_capture(episode_id=episode_id, spec_version=spec_version)
+        try:
+            self._check_cancel()
+            if not self._armed:
+                raise RuntimeError("G1 body takeover must be prepared before computing a command")
+            sent_at = self.body.set_command(targets, cancel_event=self.cancel)
+            self.body_send_count += 1
+            return sent_at
+        except BaseException:
+            self.end_episode()
+            raise
+
+    def telemetry_snapshot(self):
+        """Nonconsuming transport snapshot for a separate monitor thread."""
+        body = getattr(self, "body", None)
+        with self._task_lock:
+            hand, camera = self.hand, self.camera
+            hand_snapshot = None if hand is None else {
+                "transmitted": deepcopy(hand.last_transmitted),
+                "feedback": deepcopy(hand.last_feedback),
+                "feedback_received_monotonic_s": hand.last_feedback_received_monotonic_s,
+            }
+        return {"body": None if body is None else body.telemetry_snapshot(),
+                "hand": hand_snapshot,
+                "camera": None if camera is None else camera.telemetry_snapshot()}
+
+    def camera_preview_snapshot(self):
+        with self._task_lock:
+            camera = self.camera
+        return None if camera is None else camera.preview_snapshot()
+
+    def camera_receipt_watermark(self):
+        with self._task_lock:
+            camera = self.camera
+        return None if camera is None else camera.receipt_watermark()
+
+    def latest_capture(self, *, episode_id, spec_version, after_receipt_watermark=None):
+        if self._resources is None:
+            raise RuntimeError("G1 episode is inactive")
+        with self._task_lock:
+            camera = self.camera
+            if camera is None:
+                return None
+            if after_receipt_watermark is None:
+                return camera.latest_capture(episode_id=episode_id, spec_version=spec_version)
+            return camera.latest_capture(episode_id=episode_id, spec_version=spec_version,
+                                         after_receipt_watermark=after_receipt_watermark)
 
     def evaluate_task_geometry(self):
         return {"status": "unknown", "geometry_success": None}
 
     def end_episode(self):
-        resources, self._resources = self._resources, None
-        if resources is not None:
-            resources.close()
-        self._history.clear()
+        with self._task_lock:
+            resources, self._resources = self._resources, None
+            task_resources, self._task_resources = self._task_resources, None
+            self.camera = self.hand = None
+        try:
+            if resources is not None:
+                resources.close()
+        finally:
+            try:
+                if task_resources is not None:
+                    task_resources.close()
+            finally:
+                self._history.clear()
 
     def close(self):
         self._closed = True

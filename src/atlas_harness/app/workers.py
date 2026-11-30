@@ -160,6 +160,61 @@ def _run(factory: Callable, options: dict, requests, results, progress, stop,
             close()
 
 
+class ReplaceableWorker:
+    """Retire a paused task's model process without waiting in the control loop.
+
+    Only the owner thread calls the public methods. The background job owns
+    the retired worker and does not touch the owner's current-worker slot.
+    """
+    def __init__(self, worker, factory):
+        from concurrent.futures import ThreadPoolExecutor
+        self._worker = worker
+        self._factory = factory
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='g1-model-restart')
+        self._replacement = None
+        self._closed = False
+
+    def restart(self):
+        if self._closed:
+            raise RuntimeError('model worker closed')
+        worker = self._ready()
+        if worker is None:
+            return  # A replacement with no submitted work is already on its way.
+        self._worker = None
+        def replace():
+            worker.close()
+            return self._factory()
+        self._replacement = self._executor.submit(replace)
+
+    def _ready(self):
+        if self._replacement is not None and self._replacement.done():
+            self._worker = self._replacement.result()
+            self._replacement = None
+        return self._worker
+
+    def poll(self, **context):
+        worker = self._ready()
+        return [] if worker is None else worker.poll(**context)
+
+    def drain_progress(self, **context):
+        worker = self._ready()
+        drain = getattr(worker, 'drain_progress', None)
+        return [] if drain is None else drain(**context)
+
+    def submit(self, *args, **kwargs):
+        worker = self._ready()
+        return worker is not None and worker.submit(*args, **kwargs)
+
+    def close(self):
+        if self._closed:
+            return
+        self._closed = True
+        self._executor.shutdown(wait=True)
+        worker = self._ready()
+        if worker is not None:
+            worker.close()
+
+
 class BackgroundWorker:
     """One spawned handler with parent-enforced request deadlines.
 

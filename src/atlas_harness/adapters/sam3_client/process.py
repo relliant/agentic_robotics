@@ -9,7 +9,7 @@ import re
 import shlex
 import subprocess
 import threading
-from typing import Any
+from typing import Any, Sequence
 
 from atlas_harness.core.grounding import RgbdFrame, Segmentation
 from .protocol import decode_segmentation, encode_frame, encode_rgb
@@ -20,20 +20,32 @@ class Sam3ProcessSegmenter:
 
     def __init__(self, checkpoint: str | Path, *, device: str = "cuda", confidence: float = .5,
                  python: str | Path | None = None, project_root: str | Path | None = None,
-                 service_module: str = "services.sam3.service", ssh_host: str | None = None):
+                 service_module: str = "services.sam3.service", ssh_host: str | None = None,
+                 command_argv: Sequence[str] | None = None):
+        # This is a trusted, complete connector command, never a shell string or
+        # model/config-provided argument list. It speaks the service stdio protocol.
+        if command_argv is not None:
+            if (isinstance(command_argv, (str, bytes)) or not isinstance(command_argv, (list, tuple))
+                    or not command_argv or any(not isinstance(arg, str) or not arg or "\0" in arg
+                                               for arg in command_argv)):
+                raise ValueError("SAM3 command_argv must be a nonempty list or tuple of nonempty strings")
+            if ssh_host is not None:
+                raise ValueError("SAM3 command_argv and ssh_host are mutually exclusive")
+        self._command_argv = tuple(command_argv) if command_argv is not None else None
         self.ssh_host = ssh_host
+        remote = ssh_host is not None or self._command_argv is not None
         if ssh_host is not None and (not isinstance(ssh_host, str) or
                 not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.@-]*", ssh_host)):
             raise ValueError("expected a configured SAM3 SSH destination")
-        self.checkpoint = Path(checkpoint) if ssh_host else Path(checkpoint).resolve(strict=True)
+        self.checkpoint = Path(checkpoint) if remote else Path(checkpoint).resolve(strict=True)
         root = Path(project_root or Path(__file__).resolve().parents[4])
         self.root = root if ssh_host else root.resolve()
-        if ssh_host and not (self.root.is_absolute() and self.checkpoint.is_absolute()):
+        if remote and not (self.root.is_absolute() and self.checkpoint.is_absolute()):
             raise ValueError("remote SAM3 project and checkpoint paths must be absolute")
         self.python = Path(python or self.root / ".venv/bin/python")
         if not self.python.is_absolute():
             self.python = (self.root / self.python).absolute()
-        if not ssh_host and not self.python.is_file():
+        if not remote and not self.python.is_file():
             raise FileNotFoundError(f"SAM3 service interpreter not found: {self.python}")
         if not isinstance(service_module, str) or not service_module:
             raise ValueError("SAM3 service module must be nonempty")
@@ -68,7 +80,11 @@ class Sam3ProcessSegmenter:
             env["PYTHONNOUSERSITE"] = "1"
             args = [str(self.python), "-u", "-m", self._service_module, "--checkpoint", str(self.checkpoint),
                     "--device", self.device, "--confidence", str(self.confidence), "--parent-pid"]
-            if self.ssh_host:
+            if self._command_argv is not None:
+                # The connector owns its remote service lifecycle; in particular,
+                # a socket-activated service must use its own actual parent PID.
+                args = list(self._command_argv)
+            elif self.ssh_host:
                 # exec preserves the remote shell's parent for the Linux parent-death check.
                 command = f'cd {shlex.quote(str(self.root))} && exec {shlex.join(args)} "$PPID"'
                 args = ["ssh", "-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "--", self.ssh_host, command]
@@ -78,6 +94,7 @@ class Sam3ProcessSegmenter:
                 args, cwd=None if self.ssh_host else self.root,
                 env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=None, bufsize=0,
             )
+            os.set_blocking(self._process.stdin.fileno(), False)
             return self._process
 
     def _write(self, process: subprocess.Popen[bytes], data: bytes) -> None:
@@ -90,7 +107,10 @@ class Sam3ProcessSegmenter:
             _, writable, _ = select.select([], [process.stdin], [], .05)
             if not writable:
                 continue
-            sent += os.write(process.stdin.fileno(), data[sent:])
+            try:
+                sent += os.write(process.stdin.fileno(), data[sent:sent + 65536])
+            except BlockingIOError:
+                continue
 
     def _readline(self, process: subprocess.Popen[bytes]) -> bytes:
         assert process.stdout is not None
@@ -119,8 +139,9 @@ class Sam3ProcessSegmenter:
             with self._state_lock:
                 self._sequence += 1
                 request_id = self._sequence
-            payload = encode_rgb(frame) if self.ssh_host else encode_frame(frame)
-            request = {"id": request_id, "method": "segment_rgb" if self.ssh_host else "segment",
+            remote = self.ssh_host is not None or self._command_argv is not None
+            payload = encode_rgb(frame) if remote else encode_frame(frame)
+            request = {"id": request_id, "method": "segment_rgb" if remote else "segment",
                        "arguments": {"frame": payload, "phrase": phrase}}
             try:
                 assert process.stdin is not None and process.stdout is not None

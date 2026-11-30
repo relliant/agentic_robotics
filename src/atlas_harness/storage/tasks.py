@@ -187,6 +187,14 @@ def load_execution_config(path: str | Path, *, project_root: str | Path) -> tupl
     if backend not in {"isaac", "mujoco", "g1_edu_real"}:
         raise ValueError("execution backend must be isaac, mujoco, or g1_edu_real")
     if backend == "g1_edu_real":
+        height = config.setdefault("standing_height_m", 0.76)
+        if isinstance(height, bool) or not isinstance(height, (int, float)) or not math.isfinite(height) or height <= 0:
+            raise ValueError("standing_height_m must be finite and positive")
+        policy = config.get("policy_inference")
+        if policy is not None and (not isinstance(policy, Mapping) or set(policy) != {"backend", "engine"}
+                                   or policy["backend"] != "tensorrt" or not isinstance(policy["engine"], str)
+                                   or not policy["engine"].strip()):
+            raise ValueError("policy_inference requires backend=tensorrt and a nonempty engine path")
         for key in ("body_config", "hand_config", "tracker_config"):
             if not isinstance(config.get(key), str) or not config[key].strip():
                 raise ValueError(f"execution configuration requires {key}")
@@ -195,21 +203,28 @@ def load_execution_config(path: str | Path, *, project_root: str | Path) -> tupl
             if not isinstance(config.get(key), Mapping):
                 raise ValueError(f"execution configuration requires {key} mapping")
         config["camera"] = dict(config["camera"])
+        config["body_transport"] = dict(config["body_transport"])
         config["odom"] = dict(config["odom"])
+        import warnings
+        for section, fields in (("body_transport", ("send_hz", "command_timeout_s", "state_timeout_s", "startup_timeout_s")),
+                                ("odom", ("timeout_s", "max_skew_s"))):
+            for field in fields:
+                if field in config[section]:
+                    warnings.warn(f"{section}.{field} is deprecated and ignored", UserWarning, stacklevel=2)
+                    config[section].pop(field)
         config["camera"].setdefault("intrinsics", None)
         config["camera"].setdefault("extrinsics", None)
         config["odom"].setdefault("velocity_frame", None)
-        def positive_number(value, field):
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
-                raise ValueError(f"{field} must be finite and positive")
-        for field in ("send_hz", "command_timeout_s", "state_timeout_s", "startup_timeout_s"):
-            positive_number(config["body_transport"].get(field), f"body_transport.{field}")
-        for field in ("timeout_s", "max_skew_s"):
-            positive_number(config["odom"].get(field), f"odom.{field}")
-        if config["odom"].get("velocity_frame") not in (None, "body", "world"):
-            raise ValueError("odom.velocity_frame must be body, world, or null")
+        if config["odom"].get("velocity_frame") not in (None, "body", "world", "odom_yaw"):
+            raise ValueError("odom.velocity_frame must be body, world, odom_yaw, or null")
         if type(config["odom"].get("frames_aligned")) is not bool:
             raise ValueError("odom.frames_aligned must be boolean")
+        if config["odom"].get("velocity_frame") == "odom_yaw":
+            if config["odom"].get("vertical_velocity") not in ("odom_world_z", "odom_body_xyz"):
+                raise ValueError("odom.vertical_velocity must specify odom_world_z or odom_body_xyz")
+            yaw = config["odom"].get("odom_to_imu_yaw_rad")
+            if yaw is not None and (isinstance(yaw, bool) or not isinstance(yaw, (int, float)) or not math.isfinite(yaw)):
+                raise ValueError("odom.odom_to_imu_yaw_rad must be finite or null")
         for field in ("command_bind", "feedback_endpoint"):
             if not isinstance(config["hand_transport"].get(field), str) or not config["hand_transport"][field].strip():
                 raise ValueError(f"hand_transport.{field} must be nonempty")

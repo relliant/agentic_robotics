@@ -96,6 +96,9 @@ class TrackingLoop:
         self._active_attempt = False
         self._control_fault = False
         self._last_commanded_tcp = None
+        self._last_effective_poses = None
+        self._last_hand_command = None
+        self._holding = False
         self._wrist_names = tuple(
             hand_config["hands"][s].get("mount", hand_config["hands"][s]["tcp"])["parent_link"]
             for s in ("left", "right"))
@@ -122,10 +125,30 @@ class TrackingLoop:
         return {**self.targets.status, "bias_world_m": bias.tolist(),
                 "last_nominal_tcp_world_m": (None if self._last_nominal_tcp is None
                                              else self._last_nominal_tcp.reshape(2, 3).tolist()),
-                "residual_world_m": self.actor.residual.detach().cpu().reshape(2, 3).tolist(),
+                "residual_world_m": (np.zeros((2, 3)).tolist() if self.actor is None else
+                                     self.actor.residual.detach().cpu().reshape(2, 3).tolist()),
                 "last_commanded_tcp_world_m": (None if self.commanded_tcp is None
                                                else self.commanded_tcp.reshape(2, 3).tolist()),
                 "last_command_tick": None if self.commanded_tcp is None else self.tick_index - 1}
+
+    def pause_hold(self) -> None:
+        """Freeze the effective command, retaining the running control clock and history."""
+        if self.targets is None:
+            raise RuntimeError("pause hold requires sparse control")
+        poses = self._last_effective_poses
+        if poses is None:
+            poses = self.targets.future(1)[0]
+        self.targets.hold(poses)
+        self.bias.reset()
+        if self.actor is not None:
+            self.actor.reset_residual()
+        for hand in self.hands.values():
+            hand.hold()
+        self._holding = True
+
+    def resume_commands(self) -> None:
+        """Allow a newly activated action to replace the held hand commands."""
+        self._holding = False
 
     def set_world_targets(self, targets: Mapping, *, duration_s: float | None = None) -> None:
         if self.targets is None:
@@ -196,11 +219,15 @@ class TrackingLoop:
             points.append(position + quaternion_rotate(quaternion, offset))
         return np.asarray(points).reshape(6)
 
-    def perception_capture(self, *, episode_id: int, spec_version: int, include_poses: bool = False):
+    def perception_capture(self, *, episode_id: int, spec_version: int, include_poses: bool = False,
+                           after_receipt_watermark: tuple[int, float] | None = None):
         """Copy camera and measured TCP from one observation, never current targets."""
         if self.observation is None:
             raise RuntimeError("start_episode must precede perception capture")
-        packet = self.execution.latest_capture(episode_id=episode_id, spec_version=spec_version)
+        options = {"episode_id": episode_id, "spec_version": spec_version}
+        if after_receipt_watermark is not None:
+            options["after_receipt_watermark"] = after_receipt_watermark
+        packet = self.execution.latest_capture(**options)
         if packet is None:
             return None
         image = packet.frame
@@ -211,12 +238,15 @@ class TrackingLoop:
         capture = (frame, self._tcp(packet.state).reshape(2, 3).copy())
         return (*capture, self.measured_poses_world(packet.state)) if include_poses else capture
 
-    def start_episode(self) -> None:
+    def start_episode(self, *, body_only: bool = False) -> None:
+        if body_only and (self.control_mode != 2 or not callable(getattr(self.execution, "send_body_command", None))):
+            raise ValueError("body-only hold requires a physical mode 2 execution port")
         if self.pending or self._active_attempt:
             raise RuntimeError("finish the active attempt before resetting an episode")
         self._initial_reference_pending = False
         self._deferred_transition = None
-        self.observation = self.execution.begin_episode()
+        self.observation = (self.execution.begin_episode(body_only=True) if body_only
+                            else self.execution.begin_episode())
         self.tracker.reset(self._state(self.observation))
         self._initial_reference_pending = self.targets is None
         if self.targets is not None:
@@ -225,16 +255,62 @@ class TrackingLoop:
             if self.control_mode == 1:
                 del poses["pelvis"]
             self.targets.reset(poses)
-        for hand in self.hands.values():
-            hand.reset()
-        self.actor.reset_residual()
+        if body_only:
+            # Warm the actual inference engine without publishing, then anchor the
+            # hold to a fresh measurement and discard warmup action history.
+            from atlas_harness.adapters.scalebfm.types import FutureReference
+            names = tuple(self.tracker.body_names)
+            positions, rotations = self._sparse_window(names)
+            future = FutureReference(self.torch.as_tensor(positions, dtype=self.torch.float32).unsqueeze(0),
+                                     self.torch.as_tensor(rotations, dtype=self.torch.float32).unsqueeze(0), names)
+            self.tracker.act(self._state(self.observation), future)
+            self.observation = self.execution.read_state(new_tick=True)
+            if self.observation.fell:
+                raise RuntimeError("G1 fell before body takeover")
+            self.tracker.reset(self._state(self.observation))
+            poses = self.measured_poses_world(self.observation)
+            self._bias_anchor = np.asarray(poses["pelvis"]["quaternion_wxyz"]).copy()
+            self.targets.reset(poses)
+        else:
+            for hand in self.hands.values():
+                hand.reset()
+        if self.actor is not None:
+            self.actor.reset_residual()
         self.bias.reset()
         self.planned_offset.reset()
         self._control_fault = False
         self._last_commanded_tcp = None
         self._last_nominal_tcp = None
+        self._last_effective_poses = None
+        self._last_hand_command = None
+        self._holding = False
         # Learner/worker and replay intentionally survive this reset. The task
         # starts its initial reference explicitly; attempts never call start().
+
+    def start_standing(self, height_m: float) -> None:
+        """Warm the body policy and interpolate from fresh state to upright FK."""
+        from math import cos, sin
+        if isinstance(height_m, bool) or not np.isfinite(height_m) or height_m <= 0:
+            raise ValueError("standing height must be finite and positive")
+        if self.control_mode != 2:
+            raise ValueError("standing requires mode 2")
+        self.start_episode(body_only=True)
+        position = np.asarray(self.observation.root_position_w, dtype=float).copy()
+        position[2] = height_m
+        yaw = float(quaternion_yaw(self.observation.root_quaternion_wxyz))
+        rotation = np.array([cos(yaw / 2), 0., 0., sin(yaw / 2)])
+        q = self.tracker.default_joint_pos.detach().cpu().numpy().reshape(1, -1)
+        positions, rotations = self.tracker.reference_fk(q, position[None], rotation[None])
+        targets = {"pelvis": {"position_m": position.tolist(), "quaternion_wxyz": rotation.tolist()}}
+        for side, name, offset, tcp_rotation in zip(
+                ("left", "right"), self._wrist_names, self._wrist_tcp_offsets, self._wrist_tcp_quaternions):
+            index = self.tracker.body_names.index(name)
+            wrist_pos, wrist_quat = positions[0, index], rotations[0, index]
+            targets[f"{side}_tcp"] = {
+                "position_m": (wrist_pos + quaternion_rotate(wrist_quat, offset)).tolist(),
+                "quaternion_wxyz": quaternion_multiply(wrist_quat, tcp_rotation).tolist(),
+            }
+        self.set_world_targets(targets)
 
     def start_initial_reference(self, motion_id: str) -> None:
         """Prepare an episode-local entry once, before any physical control tick."""
@@ -311,6 +387,8 @@ class TrackingLoop:
 
     def absorb_adaptation_residual(self) -> None:
         """Transfer bias ownership without changing the current wrist command."""
+        if self.actor is None:
+            return
         residual = self.actor.residual.detach().cpu().numpy().reshape(2, 3)
         if not np.any(residual):
             return
@@ -360,19 +438,25 @@ class TrackingLoop:
                              phase, tick))
         self._deferred_transition = None
 
-    def tick(self, *, adaptation_enabled: bool, hand_stages: Mapping[str, str]):
+    def tick(self, *, adaptation_enabled: bool, hand_stages: Mapping[str, str] | None, body_only: bool = False):
         from atlas_harness.adapters.scalebfm.types import FutureReference
         if self.observation is None:
             raise RuntimeError("start_episode must precede physical control")
         if getattr(self.execution, "deferred_feedback", False):
-            self.observation = self.execution.read_state()
+            if callable(getattr(self.execution, "send_body_command", None)):
+                self.observation = self.execution.read_state(new_tick=True)
+            else:
+                self.observation = self.execution.read_state()
             self._complete_deferred_transition(self.observation)
             if self.observation.fell and not self._control_fault:
                 return self.observation
         if self.observation.fell or self._control_fault:
             raise RuntimeError("fallen/faulted episode cannot continue tracking")
         self._initial_reference_pending = False
-        if set(hand_stages) != {"left", "right"} or any(not isinstance(stage, str) or not stage for stage in hand_stages.values()):
+        if body_only:
+            if adaptation_enabled or hand_stages is not None or not callable(getattr(self.execution, "send_body_command", None)):
+                raise ValueError("body-only hold requires no hand stages or adaptation")
+        elif hand_stages is None or set(hand_stages) != {"left", "right"} or any(not isinstance(stage, str) or not stage for stage in hand_stages.values()):
             raise ValueError("hand_stages must provide nonempty left and right commands")
         adaptation = bool(adaptation_enabled) and (
             self.targets is not None or not self.references.waiting_for_continuation)
@@ -417,6 +501,20 @@ class TrackingLoop:
         # Non-adaptation execution does not inherit residual projection or random
         # exploration. Existing edits travel in the reference root frame.
         commanded = nominal if control is None else control.x.detach().cpu().numpy()
+        effective_poses = None
+        if self.targets is not None:
+            effective_poses = {}
+            for side, idx, offset, rotation in zip(("left", "right"), wrist_indices,
+                                                    self._wrist_tcp_offsets, self._wrist_tcp_quaternions):
+                wrist_q = rotations[0, idx]
+                effective_poses[f"{side}_tcp"] = {
+                    "position_m": (positions[0, idx] + quaternion_rotate(wrist_q, offset)).copy(),
+                    "quaternion_wxyz": quaternion_multiply(wrist_q, rotation).copy(),
+                }
+            if self.control_mode == 2:
+                root = names.index("pelvis")
+                effective_poses["pelvis"] = {"position_m": positions[0, root].copy(),
+                                              "quaternion_wxyz": rotations[0, root].copy()}
         future = FutureReference(self.torch.as_tensor(positions, dtype=self.torch.float32).unsqueeze(0),
                                  self.torch.as_tensor(rotations, dtype=self.torch.float32).unsqueeze(0), names)
         try:
@@ -429,15 +527,24 @@ class TrackingLoop:
             targets = dict(zip(output.joint_names, output.q_target[0].detach().cpu().tolist()))
             hand_targets, normalized = {}, {}
             occupied = set(targets)
-            for side, hand in self.hands.items():
-                hand.set_stage(hand_stages[side])
-                command = hand.step()
-                hand_targets[side] = command.all_revolute_joints
-                normalized[side] = getattr(command, "normalized", {})
-                if occupied & set(hand_targets[side]):
-                    raise ValueError("body and hand joint targets overlap")
-                occupied.update(hand_targets[side])
-            sent_at = self.execution.send_command(ControlCommand(targets, hand_targets, normalized))
+            if body_only or (self._holding and self._last_hand_command is None
+                             and callable(getattr(self.execution, "send_body_command", None))):
+                sent_at = self.execution.send_body_command(targets)
+            else:
+                if self._holding and self._last_hand_command is not None:
+                    hand_targets, normalized = self._last_hand_command
+                else:
+                    for side, hand in self.hands.items():
+                        hand.set_stage(hand_stages[side])
+                        command = hand.step()
+                        hand_targets[side] = dict(command.all_revolute_joints)
+                        normalized[side] = dict(getattr(command, "normalized", {}))
+                        if occupied & set(hand_targets[side]):
+                            raise ValueError("body and hand joint targets overlap")
+                        occupied.update(hand_targets[side])
+                sent_at = self.execution.send_command(ControlCommand(targets, hand_targets, normalized))
+                self._last_hand_command = ({side: dict(values) for side, values in hand_targets.items()},
+                                           {side: dict(values) for side, values in normalized.items()})
             if getattr(self.execution, "deferred_feedback", False):
                 if sent_at is None or not np.isfinite(sent_at) or sent_at < self.observation.sim_time_s:
                     raise ValueError("asynchronous command needs a post-send time in the state clock")
@@ -463,5 +570,6 @@ class TrackingLoop:
         self.observation = following
         self._last_commanded_tcp = commanded.copy()
         self._last_nominal_tcp = nominal.copy()
+        self._last_effective_poses = effective_poses
         (self.references if self.targets is None else self.targets).tick()
         return following

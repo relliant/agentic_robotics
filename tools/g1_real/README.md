@@ -3,16 +3,23 @@
 从仓库根目录执行以下命令。执行后端为 `g1_edu_real`。示例任务使用模式 2。模式 7 还需要任务的初始参考目录和具名源动作。离线检查不会建立 DDS 或机器人网络连接。
 
 ```bash
-.venv/bin/atlas task inspect --task-config configs/tasks/g1_real_example.yaml
+.venv/bin/atlas task inspect --task-config configs/tasks/real_robot/pick_up_green_can.yaml
 ```
+
+## 在同一台 G1 上切换任务
+
+1. 从 [真机任务目录](../../configs/tasks/real_robot) 选择已有 YAML。新增任务时，复制能力要求相近的任务，为它填写独立 `id`、`instruction`、指代物体的 `entities`、`objectives`、可观察 `predicates` 和 `completion_phrase`。这次的[绿罐任务](../../configs/tasks/real_robot/pick_up_green_can.yaml)用蓝碗右侧定位起始目标，完成条件是机器人持住罐子并使它离开桌面。蓝碗是识别线索，左右手由规划器选择。
+2. 同机、同传感器、同控制模式的桌面任务复用 `execution_config`、手部配置和已部署的 TensorRT 引擎。mode 1/2 使用语义编译；改用 mode 7 时还要准备匹配的参考动作及目录。新增硬件能力时单独配置和验证相应执行器。
+3. 把任务 YAML 同步到 Orin 的同一项目相对路径，用 `atlas task inspect --task-config …` 核对任务 ID、控制模式、实体、完成条件及硬件引用。检查通过仅说明配置可加载。
+4. 结束当前回合并关闭应用，在 Orin 用新的 `--task-config` 重新启动。编译、规划和动作解析沿用该次 Orin 任务的身份；应用为新任务建立独立的目标、历史和学习状态。旧帧、旧动作、旧 compiled JSON 及其他任务的学习快照不能直接移用。相同任务的 YAML 在两台主机上可因解析出的本地路径不同而生成不同摘要。
 
 ## Orin 上的运行条件
 
-控制进程与相机生产者运行在同一台 Orin 上。控制进程需要与项目兼容的 Python 3.11、PyTorch、ScaleBFM 权重、Unitree SDK2 Python 及其匹配的 CycloneDDS，另需 `pyzmq`、`msgpack` 和 OpenCV。相机服务使用自己的 RealSense 环境。项目根锁针对 Linux x86_64，Orin 的 aarch64/JetPack、PyTorch 与 DDS 组合尚待在板端验证。VLM 使用项目配置的 Responses 服务。SAM3 默认使用本机工具，也可由模型工作进程通过 SSH 在指定 GPU 主机上按需启动。远端仅接收 RGB、帧身份和查询短语，返回掩码、分数与框；深度反投影在本地完成。
+控制进程与相机生产者运行在同一台 Orin 上。控制进程需要与项目兼容的 Python 3.11、PyTorch、ScaleBFM 权重、Unitree SDK2 Python 及其匹配的 CycloneDDS，另需 `pyzmq`、`msgpack` 和 OpenCV。相机服务使用自己的 RealSense 环境。项目根锁针对 Linux x86_64。现场 Orin 使用 L4T R35.3.1、CUDA 11.4、TensorRT 8.5.2 和 Python 3.11 的 CPU PyTorch 2.7，已在该组合上订阅 DDS、采集 RGB-D 并运行冻结策略。VLM 使用项目配置的 Responses 服务。SAM3 默认使用本机工具，也可由模型工作进程通过 SSH 在指定 GPU 主机上按需启动。远端仅接收 RGB、帧身份和查询短语，返回掩码、分数与框；深度反投影在本地完成。
 
-复制并填写 [执行配置模板](../../configs/execution/g1_edu_29dof_real.yaml)，用 `--execution-config` 选择现场副本。配置中的网卡和 IP 是示例。手部命令 PUB 绑定 Orin **数据面接口**，来源中继订阅该地址并通过自己绑定的 `127.0.0.1:5560` 转发给常驻执行器。手部反馈来自 `5561`。同机部署时通配地址 `0.0.0.0:5560` 会与中继的端口冲突。
+复制并填写 [执行配置模板](../../configs/execution/g1_edu_29dof_real.yaml)，用 `--execution-config` 选择现场副本。配置中的网卡和 IP 是示例。上游手部命令 PUB 默认绑定 `tcp://0.0.0.0:5560`，监听本机所有 IPv4 接口。来源中继连接发布端的实际 IP，手部反馈来自 `5561`。若中继已在同一网络命名空间绑定 `127.0.0.1:5560`，上游 PUB 再绑定该通配地址时会遇到端口占用。
 
-核对 `odom.velocity_frame` 和 `odom.frames_aligned` 对应的实际数据。状态估计要求里程计给出骨盆原点的位置，世界系 Z 向上、地面 z=0，且方向与骨盆 IMU 一致。填入相机光学系在具名父 link 下的平移与 wxyz 四元数。相机光学轴采用右、下、前。相机配对使用同次开机的主机单调时钟，在相邻实测状态间插值。图像时间来自取帧端，现场仍需测量相机曝光、传输与 DDS 接收的时间差。
+核对 `odom.velocity_frame` 和 `odom.frames_aligned` 对应的实际数据。状态估计要求里程计给出骨盆原点的位置，世界系 Z 向上、地面 z=0，且方向与骨盆 IMU 一致。这台 G1 的相机安装已由现场确认与仿真一致。执行配置直接采用 [Box 仿真前相机](../../configs/tasks/box_transport.yaml) 相对 `torso_link` 的平移和 wxyz 四元数，目标坐标系是彩色光学系（右、下、前）。服务已将深度对齐到彩色图，反投影使用报文中的彩色内参。相机配对使用同次开机的主机单调时钟，在相邻实测状态间插值。图像时间来自取帧端，现场仍需测量相机曝光、传输与 DDS 接收的时间差。
 
 ## 输入联调
 
@@ -25,7 +32,52 @@
 .venv/bin/python tools/g1_real/inspect_inputs.py --execution-config site.yaml --source hands
 ```
 
-`camera_on_this_boot`、米制深度范围、相机内参及里程计速度方向需要与现场观察对应。核对左右手六通道的方向和行程、使用的阶段姿态以及手腕 TCP 偏置；模板沿用现有 Revo2 配置中的仿真姿态。反馈中的实测位置与命令发送序号来自不同的服务环节。
+`camera_on_this_boot`、米制深度范围和相机内参需要与现场观察对应。核对左右手六通道的方向和行程、使用的阶段姿态以及手腕 TCP 偏置；模板沿用现有 Revo2 配置中的仿真姿态。反馈中的实测位置与命令发送序号来自不同的服务环节。
+
+### 骨盆位置与里程计速度
+
+这台 G1 的 `rt/odommodestate.velocity` 水平分量随机身朝向旋转。换算到里程计 `position` 的水平坐标系时，从同一条消息的 `imu_state.quaternion`（wxyz）取航向角 ψ，按 `vx_odom = cos(ψ)·vx − sin(ψ)·vy`、`vy_odom = sin(ψ)·vx + cos(ψ)·vy` 换算，再按时间积分。
+
+2026-11-29 的直行和转向实测共 297.21 秒。按 Orin 单调接收时间划分不重叠的 2 秒窗口，选取水平位置变化至少 0.15 m 的 24 个窗口，以同一话题的水平位置差作比较。按上述航向角换算后，位移方向误差中位数为 **2.14°**，用完整里程计姿态旋转为 **2.11°**，直接对原始速度积分为 **98.73°**。用完整姿态旋转时，积分长度与位置变化长度之比的中位数为 1.69。这个比值描述本次两个里程计输出的差异，速度幅值仍待独立测距验证。[板端步行分析](ssh://mondo-g1-6514/home/unitree/workspace/atlas-g1.GZ8gGksR/odom-walk-3r7eq4d2/frame_analysis.json)
+
+现场已确认 `position` 是身体 IMU 世界系下的骨盆位置，Z 向上，地面为 `z=0`。本机配置使用 `velocity_frame: odom_yaw` 换算 XY，使用 `vertical_velocity: odom_world_z` 将同条消息的 `velocity[2]` 直接作为世界系 `vz`。`frames_aligned: true` 表示两者共用世界系，省略 `odom_to_imu_yaw_rad` 表示额外航向旋转为零。[状态估计实现](../../src/atlas_harness/adapters/g1_real/state_estimator.py)
+
+## 冻结策略的板端 GPU 后端
+
+现场配置的 `policy_inference.backend` 为 `tensorrt`。开发机用官方 M 权重导出固定 batch 1 的 task embedder 和 actor。导出需要开发机 Python 环境提供 `onnx`，当前项目依赖未显式声明该包。将标准 ONNX、同目录生成的 `.trt8.onnx` 与 `.onnx.json` 三个文件复制到 Orin 同一目录，用板端 TensorRT 和 CUDA 工具链构建 FP32 引擎。以下两条命令分别在开发机和 Orin 的项目根目录运行，`export/` 为两端选定的模型交换目录。
+
+```bash
+.venv/bin/python tools/g1_real/export_scalebfm_onnx.py --output export/scalebfm.onnx
+.venv/bin/python tools/g1_real/build_scalebfm_tensorrt.py \
+  --onnx export/scalebfm.onnx --engine assets/robots/g1_real/scalebfm_m_fp32.engine
+```
+
+目标板需要 `g++`、CUDA 头文件、`libcudart`、`libnvinfer` 和 `trtexec`。运行时保留生成的 `.engine`、相邻的 `.engine.json` 和 `tools/g1_real/libscalebfm_tensorrt.so`。初始化会核对引擎与 checkpoint 身份。CPU 计算 FK、特征、历史以及关节名映射和 PD 目标，TensorRT 执行神经网络。
+
+## 只读现场规划
+
+在 Orin 的项目根目录运行采集命令，指定一个新目录。随后通过可信通道将 `observation.json` 和 `rgb.png` 复制到开发机同一个观测目录。投影工具在 Orin 读取原始 `depth_m.npy`。主机对帧和 LowState 的配对精度见元数据中的 `timing_skew_s`。
+
+```bash
+.venv/bin/python tools/g1_real/capture_observation.py --output capture-green
+```
+
+在具有项目权重与指定 Responses 凭证的开发机上运行下面的命令。`PROJECTION_COMMAND` 需是一个可执行入口，通过标准输入接收 JSON，并通过标准输出返回板端几何摘要。下面的 SSH 示例适用于能从规划主机以既有 SSH 别名访问 Orin 的现场。经 Mac 联通的现场可由可信中转转发相同 JSON 至该命令。`BOARD_ROOT` 和 `BOARD_SSH` 应替换为现场实际部署根目录和主机别名。
+
+```bash
+set -a
+. ./.env
+set +a
+PROJECTION_COMMAND="ssh -T $BOARD_SSH $BOARD_ROOT/.venv/bin/python $BOARD_ROOT/tools/g1_real/project_observation_masks.py --capture $BOARD_ROOT/capture-green"
+.venv/bin/python tools/g1_real/plan_observation.py \
+  --task-config configs/tasks/real_robot/pick_up_green_can.yaml \
+  --capture capture-green --output green-plan --diagnostic-phrase 'green beverage can' \
+  --projection-command "$PROJECTION_COMMAND"
+```
+
+该入口只生成带原帧身份的建议动作。使用 `planner_parsed.json` 查看解析结果，指定 `--diagnostic-phrase` 时，`sam3_diagnostic.json` 单独记录该短语的独立检测，模型实际选择的查询记录在 `planner_trace/`。三维观测和规划目标均采用该帧骨盆原点及 IMU 定向的局部坐标。虚拟 TCP 使用配置偏置，地面与全局位姿仍待标定。
+
+2026-11-29 的现场帧 `77227` 在指定服务完成语义编译、审阅与规划。审阅器查询 `green bottle`、`table`，规划器再查询 `green bottle`，三次均为零候选，独立绿瓶诊断也为零。模型认为仅有部分桌面入镜，返回可解析的 `observe`，建议双手保持 open、维持当前身体目标，等待更完整的桌面观测。该帧没有手部反馈，open 是建议的指令。现场未执行动作。开发机的任务摘要含本机解析路径，该规划结果绑定于开发机任务定义。
 
 ## 可选的远端 SAM3
 
@@ -41,16 +93,50 @@ device: cuda
 confidence: 0.5
 ```
 
-## 闭环执行
+## 从 Orin 通过 SSH 调用开发机 worker
 
-现场取得 G1 低层控制权后，由 ATLAS 独占应用侧 `rt/lowcmd`。本后端不会自动释放其他运动服务的控制权。在现场负责人确认站立状态、急停和物理支撑后，再启动会带动机器人和双手的任务。对机器人现场画面使用外部模型服务时，先确认该现场图像的使用范围。
+本站点由 Mac 将开发机 SSH 端口转发至 Orin 的回环地址。如果已有这条隧道，可直接提交任务。断线或重启后，在 Mac 终端执行以下命令并保持连接：
 
 ```bash
-.venv/bin/atlas run --task-config configs/tasks/g1_real_example.yaml \
-  --execution-config site.yaml --control-mode 2 --debug-only
+ssh -NT -o ExitOnForwardFailure=yes \
+  -R 127.0.0.1:22022:100.115.123.69:22 mondo-g1-6514
 ```
 
-策略目标周期为 20 ms，默认 DDS 保持发送频率为 250 Hz。命令过期、状态过期或某些写入错误会终止身体目标发布。停止发布不能证明电机已经停止或进入阻尼模式。离线测试尚未测得板端实时性、稳定站立、双手跟随或任务成功。`online_updates: false` 保留已执行的学习转换，关闭学习线程的在线参数更新。没有独立的现场几何评估时，结果为 `status=unknown`、`geometry_success=null`。
+Orin 的专用 SSH 配置 `/home/unitree/.ssh/atlas-planner.conf` 将 `atlas-dev` 指向这个端口，校验开发机的 ED25519 主机密钥。专用私钥保存在 Orin。开发机只允许该公钥执行 `model` 和 `sam3` 两个固定命令，分别启动项目环境中的 Responses 客户端和 CUDA SAM3，任务通过 SSH 标准输入输出交换请求。模型凭证仍从开发机项目的 `.env` 加载。编译、调度、深度反投影和身体策略仍在 Orin 运行。网页连接使用独立的隧道。
+
+现场绿罐联调在 Orin 完成语义编译，用第 `106188` 帧做首次规划，随后又采集 `133703`、`136691` 两帧复核。第一个绿罐分割候选得分约 0.977。三次决策均引用当次帧、通过调度并生成右手上抬的控制目标；双手命令为 open，命令写入内存。新画面没有显示已经到达，模型也没有宣布完成。验证使用采集时骨盆原点假定重合的局部坐标、稀疏实测反馈和板端 TensorRT，未驱动实机。诊断结束后关闭此次临时连接；下一次按上述方式重新连接。
+
+## 两阶段真机执行（mode 2）
+
+**启动身体控制会请求释放原运动服务，机器人可能立即失去原服务提供的支撑。** 现场先可靠支撑机器人并备好急停。打开两个 Orin SSH 终端，均进入 `/home/unitree/workspace/atlas-g1.GZ8gGksR`。在第一个终端启动控制进程：
+
+```bash
+.venv/bin/atlas control start
+```
+
+控制进程读取站点执行配置，用实测状态预热冻结的 ScaleBFM。它保留接管时骨盆的水平位置和朝向，逐步将骨盆参考调整至竖直、目标高度 0.76 m，并跟踪由 G1 标称站姿计算出的左右虚拟 TCP 位姿。高度以现场地面 z=0 为基准。参考按实际返回的控制 tick 插值，随后持续闭环跟踪。这个入口用于从有支撑的近站姿接管身体，倒地起身需要不同的动作。
+
+站立阶段可独立运行，此时手指任务命令数为零。`standing_transition` 表示参考正在过渡，`standing_tracking` 表示持续跟踪终点。用 `pelvis_height_m`、`pelvis_tilt_rad` 查看实测骨盆高度和倾角，并结合现场姿态判断是否站稳。`control_tick_ms` 是完整控制周期耗时，`body_write_ms` 是上一次同步 DDS `Write` 调用耗时，`body_targets_sent` 是成功写入数。
+
+确认站稳并准备抓取后，在第二个 Orin 终端执行：
+
+```bash
+.venv/bin/atlas task start --task-config configs/tasks/real_robot/pick_up_green_can.yaml \
+  --model-worker-command '/usr/bin/ssh -T -F /home/unitree/.ssh/atlas-planner.conf atlas-dev model' \
+  --sam3-worker-command '/usr/bin/ssh -T -F /home/unitree/.ssh/atlas-planner.conf atlas-dev sam3'
+```
+
+任务在第二个终端选择。控制进程在板端重新加载该任务，核对任务身份以及执行配置与当前真机的兼容性。编译期间身体继续跟踪站立参考。出现 `phase=task` 后，同一个跟踪器开始执行任务，绿罐任务的初始手指命令为 `open/open`。准备失败时，第二个终端返回具体错误，可向同一站立进程重新提交兼容任务。回合完成后两个终端输出结果，模型的 `model_declared_finish` 和现场是否真正持罐离桌分别判断。保持阶段可在控制终端按 Ctrl-C，或在另一 Orin 终端执行 `.venv/bin/atlas control shutdown` 请求停止控制。物理紧急情况使用现场急停。
+
+控制进程等待下一个有效 LowState tick，再推进策略并对新目标写一次 DDS。策略或输入暂停期间应用侧停止写入；下位机如何处理最后一条目标需依据现场设备。LowState 和里程计接收年龄、两者时差及相机插值跨度仅用于诊断。相机插值需要同一时基下的实测包围帧。身体发送频率取决于实际推理和输入节奏。手部服务继续使用 200 ms 租约。
+
+2026-11-29 在 Orin 预热后的 300 次测量中，GPU actor（含数据传输）中位数 4.68 ms、P95 7.89 ms、最大 8.76 ms。实际 mode 2 `TrackingLoop.tick` 用记录的 q/dq/IMU、合成静态里程计、真实状态估计与双手计算以及内存命令接收端，中位数 39.72 ms、P95 42.33 ms、最大 44.57 ms，300/300 次超过 20 ms。这次回放未启用快适应、现场 DDS、相机、模型调度或物理发布。板端 30 个变化状态的 CPU/GPU 最大 raw/history 绝对偏差为 5.96e-6，具名 PD 目标最大偏差为 7.75e-7 rad；该组 q/IMU 来自步行记录，dq 固定取自另一次采集。`online_updates: false` 保留已执行的学习转换，关闭学习线程的在线参数更新。没有独立的现场几何评估时，结果为 `status=unknown`、`geometry_success=null`。
+
+## 网页监控与任务暂停
+
+本站点在 Orin 项目目录运行 `.venv/bin/atlas dashboard --port 8767`，Mac 用 `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8767:127.0.0.1:8767 mondo-g1-6514` 转发网页，再打开 `http://127.0.0.1:8767`。已有监控台和网页隧道时直接用浏览器访问。打开或刷新页面只查询状态。点击“启动身体控制”会启动上述站姿控制器并实际接管身体；若已从 CLI 启动，页面会连接已有进程。抓取任务仍用第二个终端提交，规划和网页的 SSH 转发可同时使用。
+
+点击暂停后，先等控制进程回执。请求排队期间仍可能在完成前一个周期。成功应用后，每个新 LowState 驱动同一策略跟踪最后有效的骨盆和 TCP 参考，双手维持最近发送的具体目标。此前还未发过手指命令时只保持身体。手部面板分别显示本地发送、服务反馈和租约时间；确认实物抓取须观察现场。恢复后继续保持并等待恢复边界之后的新配对帧，直到重新规划的动作激活。关闭标签页或断开网页 SSH 隧道后，身体控制进程继续运行。
 
 ## 离线回归
 

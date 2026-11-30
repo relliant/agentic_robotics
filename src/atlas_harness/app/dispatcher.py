@@ -9,6 +9,7 @@ from collections import deque
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Mapping
 import math
+import time
 import numpy as np
 
 from atlas_harness.core.geometry import quaternion_yaw
@@ -37,6 +38,7 @@ class DispatcherConfig:
 @dataclass
 class _Execution:
     action: ModelAction
+    trace_context: Mapping[str, Any] | None = None
     activated: bool = False
     ticks: int = 0
 
@@ -46,6 +48,7 @@ class _Proposal:
     action: ModelAction
     context: DecisionContext
     sources: tuple[FrameSource, ...]
+    trace_context: Mapping[str, Any] | None = None
 
 
 
@@ -126,6 +129,40 @@ class ModelDispatcher:
         self.last_auxiliary_error: str | None = None
         self.last_action_error: str | None = None
         self.model_declared_finish = False
+        self.pause_state = "running"
+        self._resume_watermark = None
+        self._hold_until_action = False
+        self._decision_trace = None
+
+    def pause(self) -> None:
+        """Cut off task work before the next control tick; never wait for a worker."""
+        if not self._started or self.terminal or not self.sparse:
+            raise RuntimeError("pause requires an active sparse task")
+        if self.pause_state == "paused":
+            return
+        self.tracking.pause_hold()
+        self.worker.restart()
+        self.pending = self.proposal = self._committed = self._next_execution = None
+        self.active = self._pending_retry = None
+        self.frames.clear()
+        self.review = ()
+        self._revision_requested = False
+        self._last_capture_tick = -1
+        self._resume_watermark = None
+        self._hold_until_action = True
+        self.pause_state = "paused"
+        self.reason = "holding last commanded pose"
+
+    def resume(self) -> None:
+        if self.pause_state != "paused":
+            raise RuntimeError("resume requires a paused task")
+        self._resume_watermark = self.tracking.execution.camera_receipt_watermark()
+        if self._resume_watermark is None:
+            self._resume_watermark = (0, time.monotonic())
+        self.frames.clear()
+        self._last_capture_tick = -1
+        self.pause_state = "waiting_for_frame"
+        self.reason = "waiting for a post-resume paired camera frame"
 
     @property
     def context(self) -> DecisionContext:
@@ -142,7 +179,7 @@ class ModelDispatcher:
     def now_s(self) -> float:
         return float(self.tracking.observation.sim_time_s)
 
-    def start(self) -> None:
+    def start(self, *, tracking_initialized: bool = False) -> None:
         if self._started:
             raise RuntimeError("dispatcher has already started")
         refs = self.tracking.references
@@ -151,9 +188,15 @@ class ModelDispatcher:
                 raise ValueError("initial hold is missing")
             if not refs.is_hold(self.initial_hold_id):
                 raise ValueError("episode must start in a declared hold")
-        self.tracking.start_episode()
-        if not self.sparse:
-            self.tracking.start_initial_reference(self.initial_hold_id)
+        if tracking_initialized:
+            if not self.sparse or self.tracking.observation is None or self.tracking._active_attempt:
+                raise RuntimeError("dispatcher attachment requires initialized idle sparse tracking")
+            for hand in self.tracking.hands.values():
+                hand.reset()
+        else:
+            self.tracking.start_episode()
+            if not self.sparse:
+                self.tracking.start_initial_reference(self.initial_hold_id)
         self.session.start_episode()
         self._begin_attempt(str(self.definition.execution["default_attempt_kind"]))
         self._started = True
@@ -220,7 +263,7 @@ class ModelDispatcher:
             self.reason = "execution backpressure: the single target slot is occupied"
             return False
         self.actions_accepted += 1
-        self._trace("action_accepted", {"action": asdict(action)})
+        self._trace("action_accepted", {"action": asdict(action), **(self._decision_trace or {})})
         if action.kind == "abort":
             self._terminate(False, action.reason)
         elif action.kind == "finish":
@@ -234,7 +277,7 @@ class ModelDispatcher:
             self._revision_requested = True
             self.reason = action.reason
         elif target_update:
-            self.proposal = _Proposal(action, self.context, sources)
+            self.proposal = _Proposal(action, self.context, sources, self._decision_trace)
             self.reason = "world target queued; commands retained until control activation"
         elif action.kind == "observe":
             self._apply_commands(action)
@@ -242,7 +285,8 @@ class ModelDispatcher:
                 self._apply_profile(action)
             self.stage, self.reason = action.stage, action.reason
             self.actions_activated += 1
-            self._trace("action_activated", {"action": asdict(action), "control_mode": self.control_mode})
+            self._trace("action_activated", {"action": asdict(action), "control_mode": self.control_mode,
+                                              **(self._decision_trace or {})})
         else:
             raise ValueError("sparse execute requires world targets")
         return True
@@ -260,7 +304,7 @@ class ModelDispatcher:
                 self.reason = "execution backpressure: the single continuation slot is occupied"
                 return False
         self.actions_accepted += 1
-        self._trace("action_accepted", {"action": asdict(action)})
+        self._trace("action_accepted", {"action": asdict(action), **(self._decision_trace or {})})
         if action.kind == "abort":
             self._terminate(False, action.reason)
         elif action.kind == "observe" and action.reference_id is None:
@@ -294,7 +338,7 @@ class ModelDispatcher:
             self.active = _Execution(action)
             self._activate_execution(self.active)
         else:
-            self.proposal = _Proposal(action, self.context, sources)
+            self.proposal = _Proposal(action, self.context, sources, self._decision_trace)
             self.reason = "model action accepted and queued; hand retained until actual reference entry"
         return True
 
@@ -337,10 +381,12 @@ class ModelDispatcher:
                                                 duration_s=proposal.action.duration_s)
             except (KeyError, TypeError, ValueError, RuntimeError) as exc:
                 self._action_error("target activation", exc)
+                self._trace("action_rejected", {"reason": self.last_action_error,
+                                                 **(proposal.trace_context or {})})
                 self.proposal = None
                 return
             self.proposal = None
-            self.active = _Execution(proposal.action)
+            self.active = _Execution(proposal.action, trace_context=proposal.trace_context)
             # Once the target is installed, a command/profile failure is a real
             # control fault, not a rejected action that silently keeps executing.
             try:
@@ -370,6 +416,9 @@ class ModelDispatcher:
             self.proposal = None
 
     def _apply_commands(self, action: ModelAction) -> None:
+        if self._hold_until_action:
+            self.tracking.resume_commands()
+            self._hold_until_action = False
         if action.tcp_offset_local is not None:
             self.tracking.set_planned_tcp_offset(action.tcp_offset_local)
             if not self.tracking.planned_tcp_state["settled"]:
@@ -390,7 +439,7 @@ class ModelDispatcher:
         active.activated = True
         self.stage = active.action.stage
         self.actions_activated += 1
-        self._trace("action_activated", {"action": asdict(active.action)})
+        self._trace("action_activated", {"action": asdict(active.action), **(active.trace_context or {})})
         self.hold_ticks = 0
         self._committed = None
         if not self.sparse and self.tracking.references.is_holding:
@@ -431,10 +480,15 @@ class ModelDispatcher:
         capture_options = {"episode_id": self.context.episode_id, "spec_version": self.context.spec_version}
         if callable(getattr(self.tracking, "measured_poses_world", None)):
             capture_options["include_poses"] = True
+        if self._resume_watermark is not None:
+            capture_options["after_receipt_watermark"] = self._resume_watermark
         capture = self.tracking.perception_capture(**capture_options)
         if capture is None:
             return
         frame = capture[0]
+        if self.pause_state == "waiting_for_frame":
+            self.pause_state = "running"
+            self.reason = "post-resume frame paired; awaiting replanning"
         source = FrameSource(frame.frame_id, frame.timestamp, self.context)
         if self.frames and source.frame_id <= self.frames[-1][0].frame_id:
             return
@@ -517,6 +571,8 @@ class ModelDispatcher:
         }
         if self.worker.submit(tag, payload, timeout=None):
             self.model_requests += 1
+            self._trace("worker_submitted", {"sequence": tag.sequence,
+                                             "frame_ids": [row[0].frame_id for row in captures]})
             self.pending = (tag, tuple(row[0] for row in captures), self._revision_requested)
             self._revision_requested = False
 
@@ -548,6 +604,8 @@ class ModelDispatcher:
                 decision = parse_decision(value["decision"], sources, job_context, self.definition)
             except (KeyError, TypeError, ValueError, RuntimeError) as exc:
                 self._action_error("decision schema/source", exc)
+                self._trace("action_rejected", {"sequence": result.tag.sequence,
+                                                 "reason": self.last_action_error})
                 continue
             # Auxiliary diagnostics and revision staging use the original job
             # context, before retry can advance the attempt/specification.
@@ -587,9 +645,16 @@ class ModelDispatcher:
                 self._auxiliary_error("worker diagnostics", exc)
             try:
                 cited = tuple(source for source in sources if source.frame_id in decision.source_frame_ids)
-                self._accept(decision.action, sources=cited)
+                self._decision_trace = {"sequence": result.tag.sequence,
+                                        "cited_frame_ids": list(decision.source_frame_ids)}
+                self._trace("action_proposed", {"action": asdict(decision.action), **self._decision_trace})
+                if not self._accept(decision.action, sources=cited):
+                    self._trace("action_rejected", {"reason": self.reason, **self._decision_trace})
             except (KeyError, TypeError, ValueError, RuntimeError) as exc:
                 self._action_error("action execution", exc)
+                self._trace("action_rejected", {"reason": self.last_action_error, **(self._decision_trace or {})})
+            finally:
+                self._decision_trace = None
             if self.terminal:
                 return
 
@@ -610,6 +675,11 @@ class ModelDispatcher:
         if self.tracking.observation.fell:
             self._terminate(False, "fall")
             return self.tracking.observation
+        if self.pause_state == "paused":
+            observation = self.tracking.tick(adaptation_enabled=False, hand_stages=self.hand_stages)
+            if observation.fell:
+                self._terminate(False, "fall")
+            return observation
         self._poll()
         if self.terminal:
             return self.tracking.observation
@@ -636,7 +706,8 @@ class ModelDispatcher:
                 self._terminate(False, self.last_action_error)
                 return self.tracking.observation
         adaptation_enabled = bool(
-            (self.sparse or self.active is not None and self.active.activated)
+            not self._hold_until_action
+            and (self.sparse or self.active is not None and self.active.activated)
             and self.definition.execution["profiles"][self.execution_profile].get("adaptation", False)
             and self.session.active_kind in self.definition.execution.get("learning_attempt_kinds", ())
         )

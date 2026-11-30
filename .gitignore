@@ -16,3 +16,4 @@ data/human_motion/
 data/reference_motions/
 third_party/*/pretrained_models/
 /third_party/
+/tools/g1_real/tests/

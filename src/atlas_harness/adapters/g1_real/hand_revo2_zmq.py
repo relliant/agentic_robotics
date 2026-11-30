@@ -84,6 +84,9 @@ class Revo2ZmqHand:
         self.command_bind, self.feedback_endpoint = command_bind, feedback_endpoint
         self.session_id, self.seq, self.frame = uuid.uuid4().hex, 0, 0
         self.context = self.publisher = self.subscriber = None
+        self.last_transmitted = None
+        self.last_feedback = None
+        self.last_feedback_received_monotonic_s = None
 
     def start(self):
         if self.context is not None:
@@ -117,6 +120,7 @@ class Revo2ZmqHand:
         self.frame = frame
         try:
             self.publisher.send(msgpack.packb(packet, use_bin_type=True), flags=zmq.DONTWAIT)
+            self.last_transmitted = packet
             return True
         except zmq.Again:
             return False
@@ -132,7 +136,10 @@ class Revo2ZmqHand:
             raise RuntimeError("hand client is not started")
         import zmq
         try:
-            return decode_feedback(self.subscriber.recv(flags=zmq.DONTWAIT))
+            packet = decode_feedback(self.subscriber.recv(flags=zmq.DONTWAIT))
+            self.last_feedback_received_monotonic_s = time.monotonic()
+            self.last_feedback = packet
+            return packet
         except zmq.Again:
             return None
 
