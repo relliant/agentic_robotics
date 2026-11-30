@@ -79,12 +79,10 @@ class G1BodyDDS:
                 from unitree_sdk2py.idl.default import unitree_hg_msg_dds__LowCmd_
                 from unitree_sdk2py.utils.crc import CRC
                 from types import SimpleNamespace
-                from importlib import import_module
-                sdk_package = ChannelFactoryInitialize.__module__.split('.')[0]
-                switcher = import_module(sdk_package + '.comm.motion_switcher.motion_switcher_client')
+                from unitree_sdk2py.comm.motion_switcher.motion_switcher_client import MotionSwitcherClient
                 self._sdk = SimpleNamespace(initialize=ChannelFactoryInitialize, publisher=ChannelPublisher,
                     subscriber=ChannelSubscriber, LowState=LowState_, LowCmd=LowCmd_, Odom=SportModeState_,
-                    make_command=unitree_hg_msg_dds__LowCmd_, crc=CRC(), motion_switcher=switcher.MotionSwitcherClient)
+                    make_command=unitree_hg_msg_dds__LowCmd_, crc=CRC(), motion_switcher=MotionSwitcherClient)
             s = self._sdk
             try:
                 s.initialize(self.domain_id, self.interface)
@@ -246,10 +244,7 @@ class G1BodyDDS:
                         if not check_mode():
                             break
                         if attempt < 4:
-                            if cancel_event is not None:
-                                cancel_event.wait(0.1)
-                            else:
-                                sleep(0.1)
+                            sleep(1.0)
                     else:
                         raise RuntimeError("motion switcher remained active after release")
                 self._check_cancel(cancel_event)

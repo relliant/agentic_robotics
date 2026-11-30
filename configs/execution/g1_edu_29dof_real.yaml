@@ -10,7 +10,9 @@ standing_height_m: 0.76
 policy_inference:
   backend: tensorrt
   engine: assets/robots/g1_real/scalebfm_m_fp32.engine
-body_transport: {}
+body_transport:
+  backend: unitree
+  native_executable: tools/g1_real/native/build/atlas_g1_bridge
 hand_transport:
   command_bind: tcp://0.0.0.0:5560
   feedback_endpoint: tcp://192.168.123.164:5561

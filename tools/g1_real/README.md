@@ -21,6 +21,21 @@
 
 核对 `odom.velocity_frame` 和 `odom.frames_aligned` 对应的实际数据。状态估计要求里程计给出骨盆原点的位置，世界系 Z 向上、地面 z=0，且方向与骨盆 IMU 一致。这台 G1 的相机安装已由现场确认与仿真一致。执行配置直接采用 [Box 仿真前相机](../../configs/tasks/box_transport.yaml) 相对 `torso_link` 的平移和 wxyz 四元数，目标坐标系是彩色光学系（右、下、前）。服务已将深度对齐到彩色图，反投影使用报文中的彩色内参。相机配对使用同次开机的主机单调时钟，在相邻实测状态间插值。图像时间来自取帧端，现场仍需测量相机曝光、传输与 DDS 接收的时间差。
 
+### 在 Orin 构建 ScaleBridge 身体控制进程
+
+从本项目根目录构建。需要 CMake、C++17 编译器、ScaleBridge 随附的标准 G1 SDK（含 aarch64 库与生成的 LCM 绑定），以及项目 Python 3.11 环境中的 `lcm==1.5.3`、`nlohmann_json==3.12.0`。LCM wheel 提供 Python 模块、共享库和 CMake 配置。以下命令仅构建程序并运行状态机、消息编解码与链接探针。
+
+```bash
+cmake -S tools/g1_real/native -B tools/g1_real/native/build \
+  -DCMAKE_BUILD_TYPE=Release \
+  -Dlcm_DIR="$PWD/.venv/lib/python3.11/site-packages/lib/lcm/cmake"
+cmake --build tools/g1_real/native/build -j2
+(cd tools/g1_real/native/build && ctest --output-on-failure)
+ldd tools/g1_real/native/build/atlas_g1_bridge
+```
+
+正式配置的 `body_transport.native_executable` 指向上述构建目录内的 `atlas_g1_bridge`。独立的模拟验收请另选构建目录，配置时加入 `-DATLAS_G1_BUILD_UNITREE=OFF`，使用其 `atlas_g1_bridge_sim_only`。该程序在编译时排除了 Unitree 身体写入路径。
+
 ## 输入联调
 
 1. 在板端部署维护的 `realsense_ego_server.py` 上核对 [相机补丁](realsense_aligned_depth.patch)。可先在脚本所在目录使用 `patch --dry-run -p1 -i /absolute/path/to/realsense_aligned_depth.patch`。部署该版本后，现有相机服务用 `--aligned-depth` 启用对齐深度与内参，原 `images.ego_view` JPEG 字段保持兼容。每台相机应只有一个生产者。
@@ -108,37 +123,48 @@ Orin 的专用 SSH 配置 `/home/unitree/.ssh/atlas-planner.conf` 将 `atlas-dev
 
 ## 两阶段真机执行（mode 2）
 
-**启动身体控制会请求释放原运动服务，机器人可能立即失去原服务提供的支撑。** 现场先可靠支撑机器人并备好急停。打开两个 Orin SSH 终端，均进入 `/home/unitree/workspace/atlas-g1.GZ8gGksR`。在第一个终端启动控制进程：
+**先把 G1 可靠悬挂，准备好现场急停，再启动身体控制。** 原运动服务释放时可能立即失去支撑。第一次按 R2 前，独立低层控制器就会驱动 29 个身体关节趋向默认姿态。网页与 CLI 共用一个控制 owner；现场只启动这一套身体控制器。打开两个 Orin SSH 终端，均进入 `/home/unitree/workspace/atlas-g1.GZ8gGksR`。在第一个终端执行以下命令，也可使用网页的「启动身体控制」。
 
 ```bash
 .venv/bin/atlas control start
 ```
 
-控制进程用实测状态预热冻结的 ScaleBFM，再通过 Unitree `CheckMode()` 查询活动运动服务。若查到 `ai` 等活动服务，它请求一次 `ReleaseMode()` 并复查，确认服务名为空后才启用低层命令发布。查询失败、释放失败或复查仍有活动服务时，启动失败。原运动服务可能已经释放，即便首条身体命令尚未写入，也要保持外部支撑。网页分别显示启动模式交接、最近查询的服务和实际 DDS 写入次数；关节跟随和稳站要另看实测姿态。
-
-控制进程保留接管时骨盆的水平位置和朝向，逐步将骨盆参考调整至竖直、目标高度 0.76 m，并跟踪由 G1 标称站姿计算出的左右虚拟 TCP 位姿。高度以现场地面 z=0 为基准。参考按实际返回的控制 tick 插值，随后持续闭环跟踪。这个入口用于从有支撑的近站姿接管身体，倒地起身需要不同的动作。
-
-站立阶段可独立运行，此时手指任务命令数为零。`standing_transition` 表示参考正在过渡，`standing_tracking` 表示持续跟踪终点。用 `pelvis_height_m`、`pelvis_tilt_rad` 查看实测骨盆高度和倾角，并结合现场姿态判断是否站稳。`control_tick_ms` 是完整控制周期耗时，`body_write_ms` 是上一次同步 DDS `Write` 调用耗时，`body_targets_sent` 是成功写入数。
+1. 观察网页上的模式交接与默认姿态阶段。用实测输入预热冻结策略后，原生进程通过 Unitree SDK 核对活动服务，必要时释放一次并复查。它取得有效机身反馈后，在标称 5 秒内按 ScaleBridge 的标准关节姿态和启动增益写入目标。默认段结束时锁存实测关节位置并持续保持。观察各关节的目标和实测角度，现场确认身体已进入预期姿态。
+2. 维持外部支撑，逐步放低机器人至脚接地、姿态稳定。看到等待校准提示后，按一次实体遥控器 R2，采集该时刻的根姿态作为站姿参考的锚点。确认现场准备好后，松开并再按一次 R2 放行策略。继续沿用已确认的里程计世界坐标和地面零点。
+3. Orin 上的冻结 ScaleBFM 根据实测状态产生具名身体目标，通过 LCM 交给唯一的 C++ 身体写入进程。mode 2 逐步跟踪竖直、0.76 m 的骨盆目标和双侧虚拟 TCP。`standing_transition` 表示参考过渡，`standing_tracking` 表示跟踪终点。结合关节实测角度、骨盆高度、倾角和现场观察判断是否站稳。站立阶段可独立运行，手指任务命令数为零。
 
 确认站稳并准备抓取后，在第二个 Orin 终端执行：
 
 ```bash
-.venv/bin/atlas task start --task-config configs/tasks/real_robot/pick_up_green_can.yaml \
-  --model-worker-command '/usr/bin/ssh -T -F /home/unitree/.ssh/atlas-planner.conf atlas-dev model' \
-  --sam3-worker-command '/usr/bin/ssh -T -F /home/unitree/.ssh/atlas-planner.conf atlas-dev sam3'
+.venv/bin/atlas task start --task-config configs/tasks/real_robot/pick_up_green_can.yaml
 ```
+
+`task start` 默认通过 Orin 的 `atlas-planner.conf` 连接 `atlas-dev`，分别调用 `model` 和 `sam3`。切换绿瓶只需将任务文件名换为 `pick_up_green_bottle.yaml`。其他站点可用 `--model-worker-command` 和 `--sam3-worker-command` 分别覆盖。
 
 任务在第二个终端选择。控制进程在板端重新加载该任务，核对任务身份以及执行配置与当前真机的兼容性。编译期间身体继续跟踪站立参考。出现 `phase=task` 后，同一个跟踪器开始执行任务，绿罐任务的初始手指命令为 `open/open`。准备失败时，第二个终端返回具体错误，可向同一站立进程重新提交兼容任务。回合完成后两个终端输出结果，模型的 `model_declared_finish` 和现场是否真正持罐离桌分别判断。保持阶段可在控制终端按 Ctrl-C，或在另一 Orin 终端执行 `.venv/bin/atlas control shutdown` 请求停止控制。物理紧急情况使用现场急停。
 
-控制进程等待下一个有效 LowState tick，再推进策略并对新目标写一次 DDS。策略或输入暂停期间应用侧停止写入；下位机如何处理最后一条目标需依据现场设备。LowState 和里程计接收年龄、两者时差及相机插值跨度仅用于诊断。相机插值需要同一时基下的实测包围帧。身体发送频率取决于实际推理和输入节奏。手部服务继续使用 200 ms 租约。
+低层标称每 5 ms 发一次身体命令。两次高层目标之间，低层持续写最近接纳的目标，即使策略某一轮耗时数秒。高层标称每 20 ms 处理新的有效 LowState tick。以网页中策略提交、低层接收、匹配的 DDS 写入回执和实际关节角分别判断各环节。低层高频写入无法替代高层及时更新姿态。相机插值继续使用同一开机时基下的实测包围帧，手部服务使用原有 200 ms 租约。
+
+**遥控阻尼与网页暂停有不同的现场效果。** 低层开始发令后，第一次按 `L2+B` 请求阻尼，低层覆盖当前身体目标并持续发送阻尼命令；释放组合键后再按一次退出。退出或 `atlas control shutdown` 会停止身体发令，机器人可能失去支撑。网页「暂停任务」继续闭环保持身体和最近的手部目标。阻尼报文的实际写入可从低层回执核对，机械效果需要现场验证。
 
 2026-11-29 在 Orin 预热后的 300 次测量中，GPU actor（含数据传输）中位数 4.68 ms、P95 7.89 ms、最大 8.76 ms。实际 mode 2 `TrackingLoop.tick` 用记录的 q/dq/IMU、合成静态里程计、真实状态估计与双手计算以及内存命令接收端，中位数 39.72 ms、P95 42.33 ms、最大 44.57 ms，300/300 次超过 20 ms。这次回放未启用快适应、现场 DDS、相机、模型调度或物理发布。板端 30 个变化状态的 CPU/GPU 最大 raw/history 绝对偏差为 5.96e-6，具名 PD 目标最大偏差为 7.75e-7 rad；该组 q/IMU 来自步行记录，dq 固定取自另一次采集。`online_updates: false` 保留已执行的学习转换，关闭学习线程的在线参数更新。没有独立的现场几何评估时，结果为 `status=unknown`、`geometry_success=null`。
 
 ## 网页监控与任务暂停
 
-本站点在 Orin 项目目录运行 `.venv/bin/atlas dashboard --port 8767`，Mac 用 `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8767:127.0.0.1:8767 mondo-g1-6514` 转发网页，再打开 `http://127.0.0.1:8767`。已有监控台和网页隧道时直接用浏览器访问。打开或刷新页面只查询状态。点击“启动身体控制”会启动上述站姿控制器并实际接管身体；若已从 CLI 启动，页面会连接已有进程。抓取任务仍用第二个终端提交，规划和网页的 SSH 转发可同时使用。
+本站点在 Orin 项目目录运行 `.venv/bin/atlas dashboard --port 8767`，Mac 用 `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8767:127.0.0.1:8767 mondo-g1-6514` 转发网页，再打开 `http://127.0.0.1:8767`。已有监控台和网页隧道时直接用浏览器访问。打开或刷新页面只查询状态。点击“启动身体控制”并确认后，站姿控制器执行上述模式交接；若已从 CLI 启动，页面会连接已有进程。抓取任务仍用第二个终端提交，规划和网页的 SSH 转发可同时使用。
 
 点击暂停后，先等控制进程回执。请求排队期间仍可能在完成前一个周期。成功应用后，每个新 LowState 驱动同一策略跟踪最后有效的骨盆和 TCP 参考，双手维持最近发送的具体目标。此前还未发过手指命令时只保持身体。手部面板分别显示本地发送、服务反馈和租约时间；确认实物抓取须观察现场。恢复后继续保持并等待恢复边界之后的新配对帧，直到重新规划的动作激活。关闭标签页或断开网页 SSH 隧道后，身体控制进程继续运行。
+
+## ScaleBridge 板端模拟验收
+
+在本机 Orin 上用实际 FP32 TensorRT 引擎、Python LCM 适配器和独立 ARM 模拟程序分别接入绿罐、绿瓶任务。每次经过 1,000 次默认姿态写入和两个模拟 R2 上升沿，再让高层策略停顿 3 秒。下列间隔来自低层模拟写入时间戳。
+
+| 任务 | 停顿期间写入 | 平均间隔 | 最大间隔 | 新策略回执累计（停顿前 → 结束 → 保持目标写入后） | 阻尼写入 |
+| --- | ---: | ---: | ---: | --- | ---: |
+| 绿罐 | 592 | 5.071 ms | 5.334 ms | 6 → 6 → 7 | 42 |
+| 绿瓶 | 592 | 5.065 ms | 5.846 ms | 6 → 6 → 7 | 42 |
+
+两项各采了 6 个未人为停顿的高层周期，合计范围 60.39–71.12 ms，actor 计时 4.75–8.33 ms。两个低层子进程都以 0 退出，读取线程均已停止。这里的相机、手部、规划动作和 DDS I/O 为模拟输入输出。真实运动服务交接、电机跟随、稳站、阻尼机械效果及持罐离桌仍需现场验证。
 
 ## 离线回归
 

@@ -5,7 +5,6 @@ from collections import deque
 from copy import deepcopy
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-import time
 import threading
 import xml.etree.ElementTree as ET
 
@@ -13,7 +12,7 @@ import numpy as np
 
 from atlas_harness.core.execution import RobotStateSample
 from atlas_harness.core.geometry import quaternion_multiply, quaternion_rotate, slerp
-from .body_dds import G1BodyDDS
+from .body_lcm import G1BodyLCM
 from .camera_zmq import ZmqCameraClient
 from .hand_revo2_zmq import Revo2ZmqHand
 from .state_estimator import G1OdomEstimator
@@ -23,10 +22,13 @@ class G1RealAdapter:
     deferred_feedback = True
     episode_seed = None  # A physical robot does not have a randomized reset.
 
-    def __init__(self, root, settings, *, cancel=None):
+    def __init__(self, root, settings, *, cancel=None, body_factory=G1BodyLCM):
         self.root = Path(root)
         self.settings = settings
         self.cancel = cancel
+        self._body_factory = body_factory
+        self._control_owner = None
+        self.body_calibration = None
         self._resources = None
         self._configured = False
         self._closed = False
@@ -38,6 +40,11 @@ class G1RealAdapter:
         self.last_lowstate_tick = None
         self.body_send_count = 0
         self._hand_commanded = False
+
+    def bind_control_owner(self, channel):
+        if self._resources is not None or self._closed:
+            raise RuntimeError("cannot bind owner to an active or closed adapter")
+        self._control_owner = channel
 
     def configure_tracker(self, tracker, control, robot):
         if self._resources is not None or self._closed:
@@ -121,27 +128,21 @@ class G1RealAdapter:
         self._armed = False
         self._resources = ExitStack()
         try:
-            self.body = G1BodyDDS(
+            if self._control_owner is None and self._body_factory is G1BodyLCM:
+                raise RuntimeError("native body requires an exclusive control owner")
+            self.body = self._body_factory(
                 self._robot["joint_names"], self._robot["stiffness"], self._robot["damping"],
+                root=self.root, executable=self.transport["native_executable"],
+                process_factory=(self._control_owner.start_low_level if self._control_owner is not None else None),
+                backend=self.transport.get("backend", "unitree"),
                 interface=self.settings["network_interface"], domain_id=self.settings["dds_domain_id"],
-                odom_topic=self.settings["odom"]["topic"], odom_callback=self.estimator.update_odom,
-                health_check=self.estimator.healthy,
+                odom_topic=self.settings["odom"]["topic"],
             )
             self._resources.callback(self.body.close)
             self.body.start()
-            while True:
-                self._check_cancel()
-                low_state = self.body.wait_for_state(cancel_event=self.cancel)
-                if self.estimator.healthy():
-                    state = self.estimator.estimate(low_state)
-                    break
-                odom_error = self.estimator.diagnostic()["error"]
-                if odom_error is not None:
-                    raise RuntimeError(odom_error)
-                if self.cancel is not None:
-                    self.cancel.wait(.005)
-                else:
-                    time.sleep(.005)
+            self._check_cancel()
+            low_state = self.body.wait_for_state(cancel_event=self.cancel)
+            state = self.body.estimate(self.estimator, low_state)
             if state.fell:
                 raise RuntimeError("G1 pelvis at or below fall height at episode start")
             self.last_lowstate_tick = low_state.tick
@@ -220,6 +221,15 @@ class G1RealAdapter:
             raise InterruptedError("G1 episode cancelled")
 
     @property
+    def body_phase(self):
+        body = getattr(self, 'body', None)
+        if body is None:
+            return 'idle'
+        if body.fault:
+            raise RuntimeError(f'G1 body transport fault: {body.fault}')
+        return body.telemetry_snapshot()['phase']
+
+    @property
     def body_write_ms(self):
         """Elapsed time of the last successful synchronous DDS Write, when available."""
         return getattr(getattr(self, 'body', None), 'last_write_ms', None)
@@ -231,8 +241,6 @@ class G1RealAdapter:
         if self.body.fault:
             raise RuntimeError(f"G1 body transport fault: {self.body.fault}")
         sample = self.body.latest_state()
-        if not self.estimator.healthy():
-            raise RuntimeError(self.estimator.diagnostic()["error"] or "odometry unavailable: no sample received")
         return (self.last_lowstate_tick is None or
                 0 < ((sample.tick - self.last_lowstate_tick) & 0xffffffff) < 0x80000000)
 
@@ -245,7 +253,7 @@ class G1RealAdapter:
                      if new_tick else self.body.latest_state())
         if new_tick:
             self.last_lowstate_tick = low_state.tick
-        state = self.estimator.estimate(low_state)
+        state = self.body.estimate(self.estimator, low_state)
         if not self._history or state.sim_time_s > self._history[-1].sim_time_s:
             self._history.append(state)
         with self._task_lock:
@@ -255,16 +263,27 @@ class G1RealAdapter:
                     self.last_hand_feedback = feedback
         return state
 
-    def prepare_body_takeover(self):
+    def prepare_body_takeover(self, *, cancel_event=None, progress_callback=None):
         """Acquire low-level control before deriving commands from a fresh state."""
         if self._resources is None or self._armed:
             raise RuntimeError("G1 takeover requires an active unarmed episode")
         self._check_cancel()
-        self.body.arm(cancel_event=self.cancel)
-        self._check_cancel()
-        # Require a sample received after the blocking handoff completed.
-        self.last_lowstate_tick = self.body.latest_state().tick
-        self._armed = True
+        class _Cancellation:
+            def is_set(inner):
+                return ((self.cancel is not None and self.cancel.is_set()) or
+                        (cancel_event is not None and cancel_event.is_set()))
+        event = _Cancellation()
+        try:
+            self.body.arm(cancel_event=event, progress_callback=progress_callback)
+            self._check_cancel()
+            self.body_calibration = self.body.calibration_state(self.estimator)
+            if self.body_calibration is None:
+                raise RuntimeError("native body did not provide the first-R2 calibration")
+            self.last_lowstate_tick = self.body.latest_state().tick
+            self._armed = True
+        except BaseException:
+            self.end_episode()
+            raise
 
     def send_command(self, command):
         if self._resources is None:

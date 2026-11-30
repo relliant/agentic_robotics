@@ -50,7 +50,7 @@ class G1OdomEstimator:
         self._odom = None
         self._odom_error = None
 
-    def update_odom(self, msg):
+    def update_odom(self, msg, *, timestamp=None):
         """DDS callback; malformed data invalidates the previous sample."""
         with self._lock:
             try:
@@ -63,7 +63,10 @@ class G1OdomEstimator:
                     if not np.isfinite(norm) or norm < 1e-8:
                         raise ValueError("invalid odometry quaternion norm")
                     quat /= norm
-                self._odom = (self._clock(), position, velocity, quat)
+                received_at = self._clock() if timestamp is None else float(timestamp)
+                if not np.isfinite(received_at) or received_at < 0:
+                    raise ValueError("invalid odometry monotonic timestamp")
+                self._odom = (received_at, position, velocity, quat)
                 self._odom_error = None
             except Exception as exc:
                 self._odom = None

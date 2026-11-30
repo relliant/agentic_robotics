@@ -18,7 +18,8 @@
     <div><div class="eyebrow">身体控制状态</div><div id="phase" class="phase">等待状态</div><p id="phaseDetail" class="hint">打开页面不会启动控制。状态以控制进程回执为准。</p></div>
     <div>
       <div class="controls"><button id="start" class="primary">启动身体控制</button><button id="pause" disabled>暂停任务</button><button id="resume" disabled>恢复任务</button></div>
-      <p class="hint">启动时会请求释放机器人当前运动服务。请先确认机器人已有可靠支撑。</p>
+      <p class="hint">启动会释放当前运动服务，机器人可能失去支撑；随后默认姿态阶段会驱动关节，第一次 R2 之前也会运动。请先可靠悬挂机器人。</p>
+      <p class="hint">新低层控制器的操作顺序：默认姿态结束后，在有支撑下逐步放低至双脚着地且位置稳定；第一次按下 R2 校准，松开后第二次按下 R2 才开放策略。L2+B 进入阻尼；松开后再次按下退出。以当前控制进程实际状态为准；停写可能失去支撑，阻尼效果需现场验证。</p>
     </div>
   </section>
   <div id="notice" class="notice" role="status" aria-live="polite"></div>
@@ -32,7 +33,8 @@
       <section class="card">
         <div class="cardhead"><h2>机身与执行器</h2><span class="muted">实际观测与发送记录</span></div>
         <div class="body"><div id="metrics" class="metrics"></div>
-          <p class="hint">推理耗时仅覆盖 ScaleBFM 推理调用；完整周期包含该周期内控制工作。</p>
+          <p class="hint">推理耗时仅覆盖 ScaleBFM 推理调用；完整周期包含该周期内控制工作。身体目标写入不代表关节已经跟随；默认姿态写入不代表策略目标已写入。</p>
+          <div id="pipelineRows" class="rows"></div>
           <details><summary>展开关节目标与测量及各自时间</summary><pre id="joints">暂无数据</pre></details>
         </div>
       </section>

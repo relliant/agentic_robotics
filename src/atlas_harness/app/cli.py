@@ -486,9 +486,12 @@ def build_parser() -> argparse.ArgumentParser:
     _compile_arguments(ts)
     ts.add_argument("--sam3-config", type=Path, default=PROJECT_ROOT / "configs/services/sam3.yaml")
     ts.add_argument("--sam3-worker-command", help="trusted RGB-only relay command as a shell-quoted argument vector (no shell)")
-    ts.set_defaults(func=_task_start)
+    g1_worker_ssh = '/usr/bin/ssh -T -F /home/unitree/.ssh/atlas-planner.conf atlas-dev'
+    ts.set_defaults(func=_task_start, model_worker_command=f'{g1_worker_ssh} model',
+                    sam3_worker_command=f'{g1_worker_ssh} sam3')
     control = sub.add_parser("control", help="manage the local G1 control owner").add_subparsers(dest="control_command", required=True)
-    cs = control.add_parser("start", help="start the foreground G1 control owner")
+    cs = control.add_parser("start", help="start the foreground G1 control owner",
+                            description="Securely suspend the robot before starting: releasing the motion service can remove support, and the default-pose phase moves joints before the first R2 press. Stopping output can also remove support.")
     cs.add_argument('--execution-config', type=Path,
                     default=PROJECT_ROOT / 'configs/execution/g1_edu_29dof_real.yaml')
     cs.set_defaults(func=_control_start)

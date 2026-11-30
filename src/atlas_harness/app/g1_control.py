@@ -106,7 +106,16 @@ def _serve_control(app, simulator, settings, channel, shutdown, reload_package, 
     failed = False
     error = 'controller stopped before task completion'
     try:
-        app.start_standing(height_m=settings['standing_height_m'])
+        def startup_progress(status):
+            # Transport reports only public lifecycle/receipt information.
+            if isinstance(status, dict):
+                phase = status.get('phase')
+                if isinstance(phase, str):
+                    monitor.publish('phase', phase)
+                monitor.publish('body_startup', status)
+
+        app.start_standing(height_m=settings['standing_height_m'], cancel_event=shutdown,
+                           progress_callback=startup_progress)
         deadline = time.monotonic()
         next_status = deadline
         accepting = False
@@ -135,6 +144,7 @@ def _serve_control(app, simulator, settings, channel, shutdown, reload_package, 
                                              'standing_target_height_m': settings['standing_height_m'],
                                              'lowstate_age_ms': (time.monotonic() - observation.sim_time_s) * 1000,
                                              'control_tick_ms': tick_ms, 'tracking_ticks': tracking.tick_index,
+                                             'policy_timing': getattr(tracking, 'last_policy_timing', None),
                                              'actor_inference_ms': getattr(tracking.tracker, 'last_actor_inference_ms', None),
                                              'actor_inference_monotonic_s': getattr(tracking.tracker, 'last_actor_inference_monotonic_s', None)})
                 print(json.dumps(dict(phase=phase,
@@ -191,6 +201,8 @@ def _serve_control(app, simulator, settings, channel, shutdown, reload_package, 
                     break
             deadline = max(started, deadline) + .02
             shutdown.wait(max(0., deadline - time.monotonic()))
+        if channel.child_failed.is_set():
+            raise RuntimeError(f'G1 low-level child exited unexpectedly ({channel.child_exit_code})')
     except BaseException as exc:
         failed = True
         error = f'{type(exc).__name__}: {exc}'
@@ -205,6 +217,7 @@ def _serve_control(app, simulator, settings, channel, shutdown, reload_package, 
         try:
             simulator.end_episode()
         finally:
+            channel.stop_low_level()
             pool.shutdown(wait=True)
             if future is not None and not future.cancelled() and future.exception() is None:
                 _, (_, pending_kwargs, attachment) = future.result()
@@ -256,11 +269,18 @@ def run_control_owner(args):
     _, options = _backend_inputs(SimpleNamespace(simulator_backend='g1_edu_real', execution_config=settings))
     hardware_hashes = _hardware_config_hashes(settings)
     shutdown = Event()
+    print('Securely suspend the robot: releasing the motion service can remove support; '
+          'the default-pose phase moves joints before the first R2 press. '
+          'Stopping output can also remove support.', flush=True)
     with _stop_on_signal(shutdown), OwnerChannel(shutdown) as channel:
         channel.ready = False
         channel.start()
         try:
             with launch_g1_real(root, raw_task_config=settings, cancel=shutdown) as simulator:
+                bind_owner = getattr(simulator, 'bind_control_owner', None)
+                if not callable(bind_owner):
+                    raise RuntimeError('ScaleBridge transport does not provide bind_control_owner; refusing legacy DDS takeover')
+                bind_owner(channel)
                 channel.monitor.start_polling(simulator)
                 try:
                     with compose_application(simulator=simulator, project_root=root, definition=None, control_mode=2,

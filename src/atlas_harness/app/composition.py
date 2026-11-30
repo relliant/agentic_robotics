@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections import deque
 from pathlib import Path
+from time import monotonic, perf_counter
 from typing import Any, Mapping
 import numpy as np
 import yaml
@@ -80,6 +81,7 @@ class TrackingLoop:
         elif self.control_mode != 7 or references is None:
             raise ValueError("control requires mode 1/2 targets or mode 7 references")
         self._bias_anchor = None
+        self._calibration_quaternion = None
         self._last_nominal_tcp = None
         if startup_entry is not None and not callable(startup_fk):
             raise ValueError("startup reference interpolation requires an explicit FK callable")
@@ -99,6 +101,8 @@ class TrackingLoop:
         self._last_effective_poses = None
         self._last_hand_command = None
         self._holding = False
+        self.last_policy_timing = None
+        self._last_policy_completed = None
         self._wrist_names = tuple(
             hand_config["hands"][s].get("mount", hand_config["hands"][s]["tcp"])["parent_link"]
             for s in ("left", "right"))
@@ -238,21 +242,19 @@ class TrackingLoop:
         capture = (frame, self._tcp(packet.state).reshape(2, 3).copy())
         return (*capture, self.measured_poses_world(packet.state)) if include_poses else capture
 
-    def start_episode(self, *, body_only: bool = False) -> None:
+    def start_episode(self, *, body_only: bool = False, cancel_event=None, progress_callback=None) -> None:
         if body_only and (self.control_mode != 2 or not callable(getattr(self.execution, "send_body_command", None))):
             raise ValueError("body-only hold requires a physical mode 2 execution port")
         if self.pending or self._active_attempt:
             raise RuntimeError("finish the active attempt before resetting an episode")
         self._initial_reference_pending = False
         self._deferred_transition = None
+        self._calibration_quaternion = None
+        self.last_policy_timing = None
+        self._last_policy_completed = None
         self.observation = (self.execution.begin_episode(body_only=True) if body_only
                             else self.execution.begin_episode())
         prepare_takeover = getattr(self.execution, "prepare_body_takeover", None)
-        if not body_only and callable(prepare_takeover):
-            prepare_takeover()
-            self.observation = self.execution.read_state(new_tick=True)
-            if self.observation.fell:
-                raise RuntimeError("G1 fell before body takeover")
         self.tracker.reset(self._state(self.observation))
         self._initial_reference_pending = self.targets is None
         if self.targets is not None:
@@ -261,25 +263,37 @@ class TrackingLoop:
             if self.control_mode == 1:
                 del poses["pelvis"]
             self.targets.reset(poses)
-        if body_only:
+        if callable(prepare_takeover):
             # Warm the actual inference engine without publishing, then anchor the
             # hold to a fresh measurement and discard warmup action history.
             from atlas_harness.adapters.scalebfm.types import FutureReference
             names = tuple(self.tracker.body_names)
-            positions, rotations = self._sparse_window(names)
+            if self.targets is None:
+                poses = [self.observation.body_pose_w[name] for name in names]
+                positions = np.broadcast_to(np.stack([pose[0] for pose in poses]), (6, len(names), 3)).copy()
+                rotations = np.broadcast_to(np.stack([pose[1] for pose in poses]), (6, len(names), 4)).copy()
+            else:
+                positions, rotations = self._sparse_window(names)
             future = FutureReference(self.torch.as_tensor(positions, dtype=self.torch.float32).unsqueeze(0),
                                      self.torch.as_tensor(rotations, dtype=self.torch.float32).unsqueeze(0), names)
             self.tracker.act(self._state(self.observation), future)
-            if callable(prepare_takeover):
-                prepare_takeover()
+            prepare_takeover(cancel_event=cancel_event, progress_callback=progress_callback)
+            calibration = getattr(self.execution, "body_calibration", None)
+            if calibration is not None:
+                self._calibration_quaternion = TcpReferenceBias._normalized_quaternions(
+                    np.asarray(calibration.root_quaternion_wxyz, dtype=float)[None])[0].copy()
             self.observation = self.execution.read_state(new_tick=True)
             if self.observation.fell:
                 raise RuntimeError("G1 fell before body takeover")
             self.tracker.reset(self._state(self.observation))
-            poses = self.measured_poses_world(self.observation)
-            self._bias_anchor = np.asarray(poses["pelvis"]["quaternion_wxyz"]).copy()
-            self.targets.reset(poses)
-        else:
+            if self.targets is not None:
+                poses = self.measured_poses_world(self.observation)
+                self._bias_anchor = (np.asarray(poses["pelvis"]["quaternion_wxyz"]).copy()
+                                     if self._calibration_quaternion is None else self._calibration_quaternion.copy())
+                if self.control_mode == 1:
+                    del poses["pelvis"]
+                self.targets.reset(poses)
+        if not body_only:
             for hand in self.hands.values():
                 hand.reset()
         if self.actor is not None:
@@ -295,17 +309,18 @@ class TrackingLoop:
         # Learner/worker and replay intentionally survive this reset. The task
         # starts its initial reference explicitly; attempts never call start().
 
-    def start_standing(self, height_m: float) -> None:
+    def start_standing(self, height_m: float, *, cancel_event=None, progress_callback=None) -> None:
         """Warm the body policy and interpolate from fresh state to upright FK."""
         from math import cos, sin
         if isinstance(height_m, bool) or not np.isfinite(height_m) or height_m <= 0:
             raise ValueError("standing height must be finite and positive")
         if self.control_mode != 2:
             raise ValueError("standing requires mode 2")
-        self.start_episode(body_only=True)
+        self.start_episode(body_only=True, cancel_event=cancel_event, progress_callback=progress_callback)
         position = np.asarray(self.observation.root_position_w, dtype=float).copy()
         position[2] = height_m
-        yaw = float(quaternion_yaw(self.observation.root_quaternion_wxyz))
+        anchor = self.observation.root_quaternion_wxyz if self._calibration_quaternion is None else self._calibration_quaternion
+        yaw = float(quaternion_yaw(anchor))
         rotation = np.array([cos(yaw / 2), 0., 0., sin(yaw / 2)])
         q = self.tracker.default_joint_pos.detach().cpu().numpy().reshape(1, -1)
         positions, rotations = self.tracker.reference_fk(q, position[None], rotation[None])
@@ -448,6 +463,7 @@ class TrackingLoop:
 
     def tick(self, *, adaptation_enabled: bool, hand_stages: Mapping[str, str] | None, body_only: bool = False):
         from atlas_harness.adapters.scalebfm.types import FutureReference
+        cycle_start = perf_counter()
         if self.observation is None:
             raise RuntimeError("start_episode must precede physical control")
         if getattr(self.execution, "deferred_feedback", False):
@@ -458,6 +474,7 @@ class TrackingLoop:
             self._complete_deferred_transition(self.observation)
             if self.observation.fell and not self._control_fault:
                 return self.observation
+        state_ready = perf_counter()
         if self.observation.fell or self._control_fault:
             raise RuntimeError("fallen/faulted episode cannot continue tracking")
         self._initial_reference_pending = False
@@ -531,10 +548,13 @@ class TrackingLoop:
             if self._deferred_transition is not None:
                 self.dropped_transitions += 1
                 self._deferred_transition = None
+            inference_start = perf_counter()
             output = self.tracker.act(self._state(self.observation), future)
+            inference_end = perf_counter()
             targets = dict(zip(output.joint_names, output.q_target[0].detach().cpu().tolist()))
             hand_targets, normalized = {}, {}
             occupied = set(targets)
+            send_start = perf_counter()
             if body_only or (self._holding and self._last_hand_command is None
                              and callable(getattr(self.execution, "send_body_command", None))):
                 sent_at = self.execution.send_body_command(targets)
@@ -553,6 +573,7 @@ class TrackingLoop:
                 sent_at = self.execution.send_command(ControlCommand(targets, hand_targets, normalized))
                 self._last_hand_command = ({side: dict(values) for side, values in hand_targets.items()},
                                            {side: dict(values) for side, values in normalized.items()})
+            send_end = perf_counter()
             if getattr(self.execution, "deferred_feedback", False):
                 if sent_at is None or not np.isfinite(sent_at) or sent_at < self.observation.sim_time_s:
                     raise ValueError("asynchronous command needs a post-send time in the state clock")
@@ -580,4 +601,19 @@ class TrackingLoop:
         self._last_nominal_tcp = nominal.copy()
         self._last_effective_poses = effective_poses
         (self.references if self.targets is None else self.targets).tick()
+        cycle_end = perf_counter()
+        completed_at = monotonic()
+        interval = None if self._last_policy_completed is None else completed_at - self._last_policy_completed
+        self._last_policy_completed = completed_at
+        self.last_policy_timing = {
+            "monotonic_s": completed_at,
+            "interval_ms": None if interval is None else interval * 1000,
+            "frequency_hz": None if interval is None or interval <= 0 else 1 / interval,
+            "state_wait_ms": (state_ready - cycle_start) * 1000,
+            "reference_ms": (inference_start - state_ready) * 1000,
+            "tracker_ms": (inference_end - inference_start) * 1000,
+            "command_ms": (send_end - send_start) * 1000,
+            "post_command_ms": (cycle_end - send_end) * 1000,
+            "total_ms": (cycle_end - cycle_start) * 1000,
+        }
         return following

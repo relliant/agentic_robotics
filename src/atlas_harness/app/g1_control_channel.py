@@ -12,6 +12,7 @@ import queue
 import select
 import socket
 import stat
+import subprocess
 import threading
 import uuid
 from pathlib import Path
@@ -102,6 +103,11 @@ class OwnerChannel:
         self._fd = None
         self._thread = None
         self._connections = set()
+        self._child = None
+        self._child_lifetime = None
+        self._child_watch = None
+        self.child_exit_code = None
+        self.child_failed = threading.Event()
 
     def __enter__(self):
         directory = _directory()
@@ -121,6 +127,49 @@ class OwnerChannel:
             os.close(self._fd)
             self._fd = None
             raise
+
+    def start_low_level(self, argv, *, env=None, cwd=None, pass_fds=()):
+        """Start the sole writer. Child must stop writing on lifetime-fd EOF.
+
+        The child inherits the locked open file description, so even an abrupt
+        owner death cannot let a second owner start before this process exits.
+        The lifetime fd, lock fd and any transport fds must not be inherited by
+        grandchildren. The caller retains ownership of its transport fds.
+        """
+        if self._fd is None or self._child is not None or self._stop.is_set():
+            raise RuntimeError('G1 low-level child is not in a startable state')
+        if self.shutdown_event.is_set():
+            raise InterruptedError('G1 owner is shutting down')
+        if not isinstance(argv, (list, tuple)) or not argv or any(not isinstance(x, str) or not x for x in argv):
+            raise ValueError('G1 low-level child command must be a nonempty argument vector')
+        pass_fds = tuple(pass_fds)
+        if any(isinstance(fd, bool) or not isinstance(fd, int) or fd < 0 for fd in pass_fds):
+            raise ValueError('G1 transport file descriptors must be nonnegative integers')
+        read_fd, write_fd = os.pipe()
+        child_env = os.environ.copy()
+        if env is not None:
+            child_env.update(env)
+        child_env['ATLAS_G1_LIFETIME_FD'] = str(read_fd)
+        child_env['ATLAS_G1_OWNER_LOCK_FD'] = str(self._fd)
+        try:
+            child = subprocess.Popen(argv, cwd=cwd, env=child_env,
+                                     pass_fds=tuple(set((*pass_fds, read_fd, self._fd))), close_fds=True)
+        except BaseException:
+            os.close(write_fd)
+            raise
+        finally:
+            os.close(read_fd)
+        self._child, self._child_lifetime = child, write_fd
+
+        def watch():
+            self.child_exit_code = child.wait()
+            if not self._stop.is_set() and not self.shutdown_event.is_set():
+                self.child_failed.set()
+                self.shutdown_event.set()
+
+        self._child_watch = threading.Thread(target=watch, name='g1-low-level-watch', daemon=True)
+        self._child_watch.start()
+        return child
 
     def start(self):
         if self._fd is None or self._socket is not None:
@@ -282,6 +331,24 @@ class OwnerChannel:
             active = self._active
         return True if active is None else active._delivered.wait(timeout)
 
+    def stop_low_level(self):
+        """Revoke the child lifetime and wait for it before returning."""
+        if self._child_lifetime is not None:
+            os.close(self._child_lifetime)
+            self._child_lifetime = None
+        if self._child is not None:
+            try:
+                self._child.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self._child.terminate()
+                try:
+                    self._child.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    self._child.kill()
+                    self._child.wait()
+            if self._child_watch is not None:
+                self._child_watch.join()
+
     def __exit__(self, exc_type, exc, tb):
         self._stop.set()
         with self._guard:
@@ -307,6 +374,8 @@ class OwnerChannel:
                     self._path.unlink()
             except FileNotFoundError:
                 pass
+        # Keep the lock until the low-level writer has actually exited.
+        self.stop_low_level()
         if self._fd is not None:
             os.close(self._fd)
             self._fd = None

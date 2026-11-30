@@ -173,9 +173,6 @@ class G1Monitor:
                     telemetry = adapter.telemetry_snapshot()
                     for key, value in telemetry.items():
                         self.publish(key, value)
-                    body = telemetry.get('body', {})
-                    if isinstance(body, dict) and body.get('transmitted') is not None:
-                        self.update('action', {'last_write': body['transmitted']})
                     preview = adapter.camera_preview_snapshot()
                     if preview is not None:
                         rgb, metadata = preview

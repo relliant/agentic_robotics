@@ -285,10 +285,10 @@ class AtlasApplication:
         self._started = True
         return self
 
-    def start_standing(self, *, height_m: float) -> None:
+    def start_standing(self, *, height_m: float, cancel_event=None, progress_callback=None) -> None:
         if not self._started or self._closed or self.tracking.worker is not None:
             raise RuntimeError("standing requires an open task-independent application")
-        self.tracking.start_standing(height_m)
+        self.tracking.start_standing(height_m, cancel_event=cancel_event, progress_callback=progress_callback)
 
     def prepare_task(self, definition):
         if not self._started or self._closed or self._task_learning_factory is None:
@@ -704,8 +704,13 @@ def run_g1_real_experiment(compiled, **options) -> ExperimentSummary:
     from .g1_control_channel import OwnerChannel
 
     definition = compiled.definition
-    with OwnerChannel(definition.task_id, definition.definition_digest, Event()):
-        return _run_simulation_experiment(compiled, **options, simulator_backend="g1_edu_real")
+    shutdown = options.get('cancel')
+    if shutdown is None:
+        shutdown = Event()
+        options['cancel'] = shutdown
+    with OwnerChannel(definition.task_id, definition.definition_digest, shutdown) as owner:
+        return _run_simulation_experiment(compiled, **options, simulator_backend="g1_edu_real",
+                                          owner_channel=owner)
 
 
 def _run_simulation_experiment(compiled, *, client_factory, client_options: dict, media_scopes=(),
@@ -718,7 +723,7 @@ def _run_simulation_experiment(compiled, *, client_factory, client_options: dict
                          progress: ProgressCallback | None = None, panel_factory=None,
                          task_package=None, model_trace_output=None, robot_profile_config=None,
                          control_mode=None, simulator_backend, execution_config=None,
-                         sam3_worker_command=None) -> ExperimentSummary:
+                         sam3_worker_command=None, owner_channel=None) -> ExperimentSummary:
     """Run an isolated debug episode, then a fresh persistent learning group.
 
     The group owns one simulator/application and carries forward only learner state
@@ -796,6 +801,11 @@ def _run_simulation_experiment(compiled, *, client_factory, client_options: dict
     launcher = _simulation_launcher(simulator_backend)
     with launcher(root, task_config=task_config, headless=headless, device=device,
                   seed=seed, cancel=cancel, raw_task_config=raw_config) as simulator:
+        if simulator_backend == 'g1_edu_real':
+            bind_owner = getattr(simulator, 'bind_control_owner', None)
+            if owner_channel is None or not callable(bind_owner):
+                raise RuntimeError('G1 control requires the exclusive ScaleBridge owner')
+            bind_owner(owner_channel)
         if panel_factory is not None:
             panel = panel_factory()
         try:
@@ -854,7 +864,13 @@ def run_dispatcher(dispatcher: ModelDispatcher, *, cancel=None,
         if tracking_initialized:
             dispatcher.start(tracking_initialized=True)
         else:
-            dispatcher.start()
+            def startup_progress(status):
+                if monitor is not None:
+                    monitor.publish('body', dict(status))
+            if cancel is None and monitor is None:
+                dispatcher.start()
+            else:
+                dispatcher.start(cancel_event=cancel, progress_callback=startup_progress if monitor is not None else None)
         for loop_index in count():
             if cancel is not None and cancel.is_set():
                 if not dispatcher.terminal:
@@ -937,6 +953,7 @@ def run_dispatcher(dispatcher: ModelDispatcher, *, cancel=None,
                     monitor.update('action', {'next_target': _monitor_reference(dispatcher.tracking)})
                     monitor.publish('task', {**status, 'state': dispatcher.pause_state,
                                              'control_tick_ms': tick_ms,
+                                             'policy_timing': getattr(dispatcher.tracking, 'last_policy_timing', None),
                                              'actor_inference_ms': dispatcher.tracking.tracker.last_actor_inference_ms,
                                              'pelvis_height_m': float(observation.root_position_w[2]),
                                              'pelvis_tilt_rad': tilt,

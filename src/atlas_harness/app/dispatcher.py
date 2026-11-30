@@ -179,7 +179,7 @@ class ModelDispatcher:
     def now_s(self) -> float:
         return float(self.tracking.observation.sim_time_s)
 
-    def start(self, *, tracking_initialized: bool = False) -> None:
+    def start(self, *, tracking_initialized: bool = False, cancel_event=None, progress_callback=None) -> None:
         if self._started:
             raise RuntimeError("dispatcher has already started")
         refs = self.tracking.references
@@ -194,7 +194,10 @@ class ModelDispatcher:
             for hand in self.tracking.hands.values():
                 hand.reset()
         else:
-            self.tracking.start_episode()
+            if cancel_event is None and progress_callback is None:
+                self.tracking.start_episode()
+            else:
+                self.tracking.start_episode(cancel_event=cancel_event, progress_callback=progress_callback)
             if not self.sparse:
                 self.tracking.start_initial_reference(self.initial_hold_id)
         self.session.start_episode()

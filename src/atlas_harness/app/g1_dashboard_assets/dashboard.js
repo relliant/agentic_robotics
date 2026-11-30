@@ -1,7 +1,10 @@
 const token = document.querySelector('meta[name="atlas-token"]').content;
 const $ = id => document.getElementById(id);
 const phaseNames = {
-  starting_body_control: '启动中', waiting_for_tick: '等待首条身体写入',
+  starting_body_control: '启动中', waiting_for_tick: '等待身体状态',
+  starting: '启动中', handoff: '运动服务交接', default_pose: '默认姿态过渡',
+  wait_r2_calibration: '等待第一次 R2 校准', wait_r2_policy: '等待第二次 R2 放行策略',
+  policy: '策略运行中', damping: '阻尼中',
   standing_transition: '站姿过渡', standing_tracking: '闭环跟踪',
   preparing_task: '任务准备中', task: '任务运行中', running: '任务运行中',
   paused: '保持中', waiting_for_frame: '等待新的相机帧',
@@ -102,6 +105,19 @@ function renderBody(snapshot, now) {
     metric('DDS 写入耗时', body.write_ms, ' ms'),
     metric('站姿参考', snapshot.standing?.standing_target_height_m, ' m')
   );
+  // These are separate producer receipts. A generic DDS write count (including
+  // default pose or damping) is never evidence of a policy target write.
+  renderRows('pipelineRows', [
+    ['策略目标提交', body.policy_submitted],
+    ['低层收到的策略目标', body.policy_received],
+    ['对应策略目标 DDS 写入回执', body.policy_written],
+    ['低层发令频率 / 间隔', body.low_level_timing],
+    ['策略完成周期间隔', source.policy_timing?.interval_ms == null ? null : `${source.policy_timing.interval_ms} ms`],
+    ['策略完成周期频率', source.policy_timing?.frequency_hz == null ? null : `${source.policy_timing.frequency_hz} Hz`],
+    ['策略周期分段耗时', source.policy_timing],
+    ['释放至默认姿态首写耗时', body.handoff?.release_to_first_write_ms == null ? null : `${body.handoff.release_to_first_write_ms} ms`],
+    ['阻尼状态与写入', body.damping]
+  ]);
   $('joints').textContent = JSON.stringify({
     measured: body.measured || null,
     transmitted: body.transmitted || null,
@@ -150,7 +166,13 @@ function render(data) {
   const phase = snapshot.phase;
   const now = data.server_monotonic_s;
   const updateKey = phase === 'task' ? 'task' : phase?.startsWith('standing') ? 'standing' : 'phase';
-  const stateAge = age(now, snapshot.updated_monotonic_s?.[updateKey]);
+  const phaseUpdate = snapshot.updated_monotonic_s?.[updateKey];
+  // Long startup stages can remain unchanged while fresh LowState samples arrive.
+  // Use the sample's own timestamp, not the monitor's repeated polling time.
+  const measuredAt = snapshot.body?.measured?.timestamp_monotonic_s;
+  const stateTimestamp = phase !== 'task' && Number.isFinite(measuredAt)
+    ? Math.max(Number.isFinite(phaseUpdate) ? phaseUpdate : -Infinity, measuredAt) : phaseUpdate;
+  const stateAge = age(now, stateTimestamp);
   // This is a display freshness check, not an observation admission rule.
   const stale = data.connected && (stateAge === null || stateAge > 3);
   const requests = Object.values(snapshot.action_requests || {});
@@ -169,6 +191,10 @@ function render(data) {
   const handoff = snapshot.body?.handoff;
   if (data.connected && ['checking', 'releasing', 'verifying'].includes(handoff?.state)) {
     $('phase').textContent = handoffNames[handoff.state];
+  }
+  // Low-level damping can override the current task without changing owner phase.
+  if (data.connected && snapshot.body?.phase === 'damping') {
+    $('phase').textContent = phaseNames.damping;
   }
   if (pendingStartNotice && (data.connected || !data.starting)) {
     pendingStartNotice = false;
@@ -224,7 +250,7 @@ async function poll() {
 
 async function act(action) {
   if (!current || busy) return;
-  if (action === 'start' && !confirm('启动会请求释放当前运动服务，机器人可能失去原有支撑。已在现场可靠支撑机器人并准备接管？')) return;
+  if (action === 'start' && !confirm('启动会请求释放当前运动服务，机器人可能失去支撑。随后默认姿态阶段会驱动关节，第一次 R2 之前也会运动。已可靠悬挂机器人并准备接管？')) return;
   busy = true;
   for (const id of ['start', 'pause', 'resume']) $(id).disabled = true;
   try {
