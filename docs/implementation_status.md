@@ -121,7 +121,7 @@
 
 ## MuJoCo 阶段一：后端接口已接入，正式原场景资产仍未完成（2026-11-26；原USD路线现暂停）
 
-用户批准[实施计划](/home/sia_luo/.claude/plans/steady-jingling-elephant.md)，优先兼容 MuJoCo，随后接入 LocoManiLab 任务，再准备 G1 真机；RX 暂缓。本阶段保持单一 atlas-harness 工程及既有目录分层，不新建 contracts／registry／runs-session 框架，不改外部仓库或接管用户的 LocoManiLab 环境。没有启动新的完整模型任务或硬件接口。
+用户批准[实施计划](/home/sia_luo/.claude/plans/steady-jingling-elephant.md)，优先兼容 MuJoCo，随后接入 LocoManiLab 任务，再准备 G1 真机。本阶段保持单一 atlas-harness 工程及既有目录分层，不新建 contracts／registry／runs-session 框架，不改外部仓库或接管用户的 LocoManiLab 环境。没有启动新的完整模型任务或硬件接口。
 
 - **后端与身份：** task schema3 的可选 `simulator_backend` 缺省解释为 Isaac，但不注入旧 canonical payload；独立 schema1 MJCF profile 进入既有 digest/scope。`run_isaac_*` 仍固定 Isaac，新增 `run_mujoco_*` 复用私有编排；CLI 由 task/profile 选择，不增加 `--simulator`。原七任务 × 无显式机器人／Dex3／Revo2 × mode1/2/7 的63组 definition/scope 基线保持，`compose_application` AST 未改。[主线程最终scope复跑](/home/sia_luo/Project/agentic_robotics/tmp/diagnostics/mujoco-stage1-20261126.fn3hy43l/runtime_checks/main_exact_scope_results/final_scope_identity_results.json)比较完整函数AST，并从生产AST提取实际scope构造语句，加载每组真实配置计算63个hash，全部等于修改前值，不只是检查字段名存在；133基线输入无越界变更，Dex3 YAML与8个learning源文件逐字保持。新增 MuJoCo 任务/profile 是资产待准备的集成配置，**不是可直接运行的正式场景**。
 - **控制接口：** 新 adapter 按名称查询 body29＋独立双手、qpos/dof/actuator，唯一推进20×1ms；同一20ms目标在每个子步用新 q/dq 重算显式PD，仅按正式effort限幅。body目标不按关节位置范围裁剪；手目标按硬限位检查。link-origin Jacobian速度、根角速度body frame、50Hz、跌倒z≤.30、相机同tick、warning／非有限／异常时间推进故障、关闭清理保留。显式PD和MuJoCo接触求解**不等价于PhysX implicit drive**，不能由接口测试推导稳定性。
